@@ -1,0 +1,11 @@
+{
+  "name": "quant-pilot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "QUANT PILOT: Binance Paper Trading & Regime-Adaptive QuantDesk Terminal.",
+  "scripts": {
+    "start": "python run.py",
+    "test": ".venv\\Scripts\\python -m pytest -q",
+    "build": "npm --prefix frontend run build"
+  }
+}

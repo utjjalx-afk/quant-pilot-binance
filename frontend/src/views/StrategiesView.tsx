@@ -44,6 +44,8 @@ export function StrategiesView() {
   const [regimes, setRegimes] = useState<Record<string, RegimeInfo>>({});
   const [loading, setLoading] = useState(true);
   const agents = useStore((s) => s.agents);
+  const lastCycle = useStore((s) => s.lastCycle);
+  const instrument = useStore((s) => s.instrument);
   const mode = useStore((s) => s.mode);
   const pushToast = useStore((s) => s.pushToast);
 
@@ -220,13 +222,42 @@ export function StrategiesView() {
         </div>
       )}
 
-      {/* Flat 7-Agent Status Strip (No 3D) */}
+      {/* Agent & Core Engines Pipeline Status */}
       <div className="glass rounded-2xl border border-white/10 p-3">
-        <div className="mb-2 text-xs font-semibold text-slate-300">Agent Pipeline Status</div>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-300">Agent &amp; Core Engine Pipeline Status</span>
+          <span className="text-[10px] text-slate-500">regime_engine.py · quant_strategies.py · 7 Agents</span>
+        </div>
+
+        {/* 2 Core Engines: regime_engine.py & quant_strategies.py */}
+        <div className="mb-2.5 grid grid-cols-1 gap-2 md:grid-cols-2">
+          <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-cyan-200">
+              <span>Regime Engine (regime_engine.py)</span>
+              <span className="uppercase text-[9px]">LIVE</span>
+            </div>
+            <div className="mt-1 text-[10.5px] text-slate-200">
+              BTC: <b>{regimes.BTCUSD?.regime ?? "—"}</b> (ADX {regimes.BTCUSD?.adx ?? "—"}) · PAXG: <b>{regimes.XAUUSD?.regime ?? "—"}</b> (ADX {regimes.XAUUSD?.adx ?? "—"})
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-200">
+              <span>Quant Strategies (quant_strategies.py)</span>
+              <span className="uppercase text-[9px]">{activeCount}/{items.length} ON</span>
+            </div>
+            <div className="mt-1 truncate text-[10.5px] text-slate-200">
+              In Regime: {items.filter((s) => s.enabled && s.in_regime).map((s) => s.id).join(", ") || "None"}
+            </div>
+          </div>
+        </div>
+
+        {/* 7 Pipeline Agents (hydrated from WS or lastCycle) */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
           {AGENT_ORDER.map((name) => {
-            const st = agents[name]?.last?.status ?? "idle";
-            const summary = agents[name]?.last?.summary ?? "Waiting for next bar";
+            const traceMatch = lastCycle[instrument]?.trace?.find((t) => t.agent === name);
+            const st = agents[name]?.last?.status ?? traceMatch?.status ?? "idle";
+            const summary = agents[name]?.last?.summary ?? traceMatch?.summary ?? "Waiting for next bar";
             const badge =
               st === "ok"
                 ? "text-emerald-300 border-emerald-500/30 bg-emerald-500/10"

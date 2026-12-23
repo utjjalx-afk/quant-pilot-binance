@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../store/useStore";
 import { Glass } from "../components/Glass";
+import { Mt5ExecutionLog, Mt5StatusCard } from "../components/Mt5Panels";
 import { api, post } from "../lib/api";
 import { dateTime, px, usd } from "../lib/format";
 import type { JournalRow, PaperPosition } from "../lib/types";
@@ -19,7 +20,7 @@ interface ClosedTrade {
 
 const isPaper = (p: unknown): p is PaperPosition => typeof p === "object" && p !== null && "entry_price" in p;
 
-function LivePositions() {
+function PaperPositionsCard() {
   const positions = useStore((s) => s.positions).filter(isPaper);
   const candles = useStore((s) => s.candles);
   const totalRunningPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl ?? 0) + (p.realized_pnl ?? 0), 0);
@@ -31,7 +32,7 @@ function LivePositions() {
   return (
     <Glass
       className="p-3 sm:p-4"
-      title="Running Positions (Real-Time P&L)"
+      title="Paper Running Positions (Real-Time P&L)"
       right={
         <div className="flex items-center gap-2 text-xs">
           <span className="text-slate-400">{positions.length} open</span>
@@ -44,7 +45,7 @@ function LivePositions() {
       }
     >
       {!positions.length && (
-        <p className="py-5 text-center text-xs text-slate-500">No open positions right now. Approved signals appear here live.</p>
+        <p className="py-5 text-center text-xs text-slate-500">No open paper positions right now. Approved signals appear here live.</p>
       )}
       <div className="mt-2 space-y-2">
         {positions.map((p) => {
@@ -93,7 +94,7 @@ function LivePositions() {
   );
 }
 
-function SignalFeed() {
+function PaperSignalFeed() {
   const [decisions, setDecisions] = useState<JournalRow[]>([]);
   const [tradesBySig, setTradesBySig] = useState<Record<string, ClosedTrade>>({});
   const cycles = useStore((s) => s.lastCycle);
@@ -130,9 +131,9 @@ function SignalFeed() {
   };
 
   return (
-    <Glass className="flex h-full min-h-[300px] flex-col p-3 sm:p-4" title="Signals & Trade P&L History">
+    <Glass className="flex h-full min-h-[300px] flex-col p-3 sm:p-4" title="Paper Signals & Trade P&L History">
       <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-        {!decisions.length && <p className="py-6 text-center text-xs text-slate-500">No signals recorded yet.</p>}
+        {!decisions.length && <p className="py-6 text-center text-xs text-slate-500">No paper signals recorded yet.</p>}
         {decisions.map((r) => {
           const openMatch = r.signal_id ? positions.find((p) => p.signal_id === r.signal_id) : undefined;
           const closedMatch = r.signal_id ? tradesBySig[r.signal_id] : undefined;
@@ -164,15 +165,135 @@ function SignalFeed() {
   );
 }
 
-export function SignalsView() {
+function Mt5PositionsPanel() {
+  const pos = useStore((s) => s.mt5Positions);
+  const deals = useStore((s) => s.mt5Deals);
+  const connected = useStore((s) => s.mt5?.connected);
+  const totalMt5Pnl = pos.reduce((s, p) => s + (p.profit ?? 0), 0);
+
+  const closeMt5 = async (ticket: number) => {
+    await post(`/api/mt5/close/${ticket}`);
+  };
+
   return (
-    <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto pb-2 xl:grid-cols-2">
-      <div className="flex min-h-0 flex-col gap-3">
-        <LivePositions />
+    <div className="flex flex-col gap-3">
+      <Mt5StatusCard />
+      <Glass
+        className="p-3 sm:p-4"
+        title="MT5 Open Positions"
+        right={
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-slate-400">{pos.length} open</span>
+            {pos.length > 0 && (
+              <span className={`num rounded px-2 py-0.5 font-semibold ${totalMt5Pnl >= 0 ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/15 text-rose-300"}`}>
+                {totalMt5Pnl >= 0 ? "+" : ""}{usd(totalMt5Pnl)}
+              </span>
+            )}
+          </div>
+        }
+      >
+        {!connected ? (
+          <p className="py-4 text-center text-xs text-slate-500">MT5 terminal not connected. Open MetaTrader 5 to view live MT5 positions &amp; deals.</p>
+        ) : !pos.length ? (
+          <p className="py-4 text-center text-xs text-slate-500">No open MT5 positions.</p>
+        ) : (
+          <div className="mt-2 space-y-2">
+            {pos.map((p) => (
+              <div key={p.ticket} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/30 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`chip ${p.type === "BUY" ? "border-profit/50 text-emerald-300" : "border-loss/50 text-rose-300"}`}>
+                      {p.type}
+                    </span>
+                    <span className="font-display text-sm font-semibold text-white">{p.symbol}</span>
+                    <span className="num text-xs text-slate-400">{p.volume} lots · #{p.ticket}</span>
+                  </div>
+                  <div className="num mt-1 text-[11px] text-slate-400">
+                    Open {px(p.price_open)} · Now {px(p.price_current)} · SL {px(p.sl)} · TP {px(p.tp)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={`num text-sm font-bold ${p.profit >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    {p.profit >= 0 ? "+" : ""}{usd(p.profit)}
+                  </span>
+                  <button onClick={() => void closeMt5(p.ticket)} className="btn-danger px-2.5 py-1.5 text-xs">Close</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Glass>
+
+      <Glass className="p-3 sm:p-4" title="MT5 Recent Deals" glow="none">
+        {!deals.length ? (
+          <p className="py-4 text-center text-xs text-slate-500">No recent MT5 deals.</p>
+        ) : (
+          <div className="mt-2 max-h-48 space-y-1 overflow-y-auto pr-1">
+            {deals.slice(0, 20).map((d) => (
+              <div key={d.ticket} className="num flex items-center justify-between border-b border-white/[0.05] py-1.5 text-[11px] text-slate-300">
+                <span>#{d.ticket} {d.symbol} {d.type} {d.entry}</span>
+                <span>{d.volume} @ {px(d.price)}</span>
+                <span className={`font-semibold ${d.profit >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                  {d.profit >= 0 ? "+" : ""}{usd(d.profit)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Glass>
+    </div>
+  );
+}
+
+export function SignalsView() {
+  const [tab, setTab] = useState<"paper" | "mt5">("paper");
+  const paperCount = useStore((s) => s.positions).filter(isPaper).length;
+  const mt5Count = useStore((s) => s.mt5Positions).length;
+
+  return (
+    <div className="flex h-full flex-col gap-3 overflow-y-auto pb-2">
+      {/* 2-Version Switcher: Paper vs MT5 */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/80 p-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setTab("paper")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              tab === "paper" ? "border border-emerald-400/50 bg-emerald-500/20 text-emerald-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Paper (Binance) {paperCount > 0 ? `(${paperCount})` : ""}
+          </button>
+          <button
+            onClick={() => setTab("mt5")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              tab === "mt5" ? "border border-cyan-400/50 bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            MT5 {mt5Count > 0 ? `(${mt5Count})` : ""}
+          </button>
+        </div>
+        <span className="hidden text-[11px] text-slate-400 sm:inline">
+          {tab === "paper" ? "Live Binance Paper Trading & P&L" : "MetaTrader 5 Positions, Deals & Execution Log"}
+        </span>
       </div>
-      <div className="min-h-0">
-        <SignalFeed />
-      </div>
+
+      {tab === "paper" ? (
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-2">
+          <div className="flex min-h-0 flex-col gap-3">
+            <PaperPositionsCard />
+          </div>
+          <div className="min-h-0">
+            <PaperSignalFeed />
+          </div>
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-2">
+          <Mt5PositionsPanel />
+          <div className="min-h-0">
+            <Mt5ExecutionLog />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

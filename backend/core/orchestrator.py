@@ -57,6 +57,7 @@ class Services:
         self.feed = DemoFeed(INSTRUMENTS)
         self.binance = BinanceFeed()
         self.paper = PaperEngine(settings.starting_balance)
+        self._restore_paper_state()
         self.mt5 = MT5Bridge(self.db, login=settings.mt5_login, password=settings.mt5_password, server=settings.mt5_server,
                              path=settings.mt5_path, magic=settings.mt5_magic, deviation=settings.mt5_deviation,
                              mt5_module=mt5_module, allow_live_env=settings.mt5_mode == "live",
@@ -113,8 +114,32 @@ class Services:
     def toast(self, level: str, title: str, message: str) -> None:
         self.hub.emit("toast", {"level": level, "title": title, "message": message})
 
+    def save_paper_state(self) -> None:
+        if self.state.execution != "paper":
+            return
+        self.db.kv_set("paper_state", {
+            "balance": round(self.paper.balance, 2),
+            "positions": [p.model_dump() for p in self.paper.positions.values()],
+        })
+
+    def _restore_paper_state(self) -> None:
+        saved = self.db.kv_get("paper_state", None)
+        if not isinstance(saved, dict):
+            return
+        if "balance" in saved:
+            self.paper.balance = float(saved["balance"])
+        from .models import Position
+        for raw in saved.get("positions", []):
+            try:
+                p = Position(**raw)
+                self.paper.positions[p.id] = p
+            except Exception:
+                pass
+
     def on_trade_placed(self, ctx: CycleContext, *, venue: str, ticket: Optional[int], price: Optional[float], volume: Optional[float]) -> None:
         self.trades_taken += 1
+        if venue == "paper":
+            self.save_paper_state()
         setup = ctx.setup
         assert setup is not None
         title = f"Trade placed on MT5 · Ticket #{ticket}" if venue == "mt5" else "Paper trade opened"
@@ -235,6 +260,7 @@ class Orchestrator:
             if ev["type"] in ("sl", "stop", "tp2"):
                 pos["venue"] = "paper"
                 svc.db.record_trade(pos)
+            svc.save_paper_state()
             svc.hub.emit("position_event", {"instrument": instrument, **ev})
             title = {"tp1": "TP1 hit · 50% closed", "tp2": "TP2 hit · trade closed", "be": "Stop moved to break-even",
                      "sl": "Stop loss hit", "stop": ev.get("reason", "Stopped")}[ev["type"]]

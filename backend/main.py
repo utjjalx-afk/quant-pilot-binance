@@ -355,6 +355,7 @@ async def paper_close(pos_id: str) -> dict:
     s.paper._close(pos, s.last_price(pos.instrument), "Manual close", s.clock())
     d = pos.model_dump()
     s.db.record_trade(d)
+    s.save_paper_state()
     hub.emit("position_event", {"instrument": pos.instrument, "type": "manual", "position": d})
     return {"ok": True, "position": d}
 

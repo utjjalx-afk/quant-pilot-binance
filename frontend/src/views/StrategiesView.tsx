@@ -97,7 +97,7 @@ export function StrategiesView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-3">
           {([
             { key: "BTCUSD", label: "BTCUSDT (4H)", color: "text-cyan-300" },
             { key: "XAUUSD", label: "PAXGUSDT Gold (4H)", color: "text-amber-300" },

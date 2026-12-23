@@ -30,7 +30,7 @@ export function ModePill() {
 export function TopBar() {
   const { view, setView, beginner, toggle, set, wsConnected } = useStore();
   return (
-    <header className="relative z-40 flex h-14 items-center gap-4 border-b border-white/[0.08] bg-slate-950/95 px-4 backdrop-blur-xl">
+    <header className="relative z-40 flex h-12 items-center gap-2 border-b border-white/[0.08] bg-slate-950/95 px-2.5 backdrop-blur-xl sm:h-14 sm:gap-4 sm:px-4">
       <Wordmark compact />
 
       {/* Integrated Pro Terminal Navigation */}
@@ -51,7 +51,8 @@ export function TopBar() {
         })}
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <span title={wsConnected ? "Live stream connected" : "Reconnecting"} className={`h-2 w-2 rounded-full sm:hidden ${wsConnected ? "bg-profit shadow-profit" : "bg-warn animate-pulse"}`} />
         <div className="hidden items-center gap-2 sm:flex">
           <ModePill />
           <span title={wsConnected ? "Live stream connected" : "Reconnecting"} className={`h-2 w-2 rounded-full ${wsConnected ? "bg-profit shadow-profit" : "bg-warn animate-pulse"}`} />

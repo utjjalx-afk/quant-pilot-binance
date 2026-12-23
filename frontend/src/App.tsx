@@ -55,8 +55,8 @@ export default function App() {
     <div className="flex h-full flex-col bg-slate-950 text-slate-100">
       <TopBar />
       <Banner />
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 pb-16 lg:pb-10 xl:grid-cols-[minmax(0,1fr)_380px] xl:overflow-hidden">
-        <section className="relative min-h-[560px] xl:min-h-0">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-2 pb-24 sm:p-3 sm:pb-24 lg:pb-10 xl:grid-cols-[minmax(0,1fr)_380px] xl:overflow-hidden">
+        <section className="relative min-h-[340px] sm:min-h-[460px] xl:min-h-0">
           <ErrorBoundary label={`the ${view} view`}>
             <Suspense fallback={<div className="skeleton h-full rounded-2xl" />}>
               <View id={view} />

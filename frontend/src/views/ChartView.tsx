@@ -218,16 +218,16 @@ export function ChartView() {
 
   return (
     <div className="flex h-full flex-col gap-3">
-      <Glass className="flex min-h-[540px] flex-1 flex-col p-3" glow="none">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
-          <div className="flex flex-wrap items-center gap-3">
+      <Glass className="flex min-h-[360px] flex-1 flex-col p-2.5 sm:min-h-[460px] sm:p-3 xl:min-h-[540px]" glow="none">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-3">
             <InstrumentTabs />
-            <div className="flex items-center gap-1 rounded-xl border border-white/[0.08] bg-black/30 p-1">
+            <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-white/[0.08] bg-black/30 p-1">
               {TIMEFRAMES.map((item) => (
                 <button
                   key={item}
                   onClick={() => setTf(item)}
-                  className={`rounded-lg px-2.5 py-1 font-mono text-xs font-semibold transition-colors ${
+                  className={`rounded-lg px-2 py-1 font-mono text-[11px] font-semibold transition-colors sm:px-2.5 sm:text-xs ${
                     tf === item ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40" : "text-slate-400 hover:text-white"
                   }`}
                 >
@@ -237,7 +237,7 @@ export function ChartView() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 sm:gap-3 sm:text-xs">
             <span className="flex items-center gap-1.5 text-emerald-300">
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
               LIVE BINANCE ({tf.toUpperCase()})

@@ -60,7 +60,7 @@ def main() -> int:
     port = env_port()
     env = {**os.environ, "QP_API": f"http://127.0.0.1:{port}", "PYTHONUNBUFFERED": "1"}
     backend = subprocess.Popen([str(PY), "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)], cwd=ROOT, env=env)
-    frontend = subprocess.Popen([NPM, "run", "dev", "--", "--host", "127.0.0.1"], cwd=FRONTEND, env=env)
+    frontend = subprocess.Popen([NPM, "run", "dev", "--", "--host", "0.0.0.0"], cwd=FRONTEND, env=env)
     ok_api = wait_for(f"http://127.0.0.1:{port}/api/health")
     ok_web = wait_for("http://127.0.0.1:5173/")
     print("\n" + "=" * 64)

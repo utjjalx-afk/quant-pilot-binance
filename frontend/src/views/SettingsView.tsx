@@ -5,7 +5,8 @@ import { api, post, put } from "../lib/api";
 import type { Rules } from "../lib/types";
 
 const SAFE_RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: number }[] = [
-  { k: "risk_per_trade_pct", label: "Risk per trade %", tip: "Share of equity risked per trade (0.1% - 2.0%).", step: 0.1 },
+  { k: "fixed_lot_size", label: "Fixed Lot Size (0 = Auto Risk%)", tip: "Set > 0 (e.g. 0.05) to trade a fixed lot size, or 0 for automatic Risk% sizing.", step: 0.01 },
+  { k: "risk_per_trade_pct", label: "Risk per trade %", tip: "Share of equity risked per trade (0.1% - 2.0%) when Fixed Lot = 0.", step: 0.1 },
   { k: "max_risk_per_trade_pct", label: "Max risk per trade %", tip: "Hard ceiling per trade (max 2.0%).", step: 0.1 },
   { k: "daily_drawdown_kill_pct", label: "Daily drawdown kill %", tip: "Stops new trades if today's drawdown hits this %.", step: 0.5 },
   { k: "max_open_trades", label: "Max open trades", tip: "Maximum simultaneous paper positions.", step: 1 },
@@ -17,6 +18,8 @@ export function SettingsView() {
   const { rules, beginner, set } = useStore();
   const [rDraft, setRDraft] = useState<Rules | null>(rules);
   const [errors, setErrors] = useState<string[]>([]);
+  const [resetAmt, setResetAmt] = useState<number>(10000);
+  const [resetting, setResetting] = useState(false);
 
   // LLM Config state
   const [provider, setProvider] = useState("mock");
@@ -56,6 +59,19 @@ export function SettingsView() {
       setErrors([]);
       set({ rules: res.rules });
       useStore.getState().pushToast({ level: "success", title: "Risk Guardrails saved", message: "AEGIS rules updated." });
+    }
+  };
+
+  const resetPaper = async () => {
+    setResetting(true);
+    try {
+      const res = await post<{ ok: boolean; balance: number }>("/api/paper/reset", { starting_balance: resetAmt });
+      if (res.ok) {
+        useStore.getState().set({ positions: [], equity: [{ time: Math.floor(Date.now() / 1000), equity: res.balance }] });
+        useStore.getState().pushToast({ level: "success", title: "Paper Account Reset", message: `Balance reset to $${res.balance.toLocaleString()}` });
+      }
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -225,7 +241,47 @@ export function SettingsView() {
         )}
 
         <div className="mt-4 flex items-center gap-2">
-          <button onClick={saveRules} className="btn-primary px-4 py-1.5 text-xs">Save Risk Rules</button>
+          <button onClick={saveRules} className="btn-primary px-4 py-1.5 text-xs">Save Risk &amp; Lot Size</button>
+        </div>
+      </Glass>
+
+      {/* Paper Account Balance Reset */}
+      <Glass className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-white">Paper Account Balance Reset</h2>
+            <p className="text-[11.5px] text-slate-400">
+              Reset paper equity, clear open/closed paper trades, and start fresh with custom capital.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {[1000, 5000, 10000, 25000].map((amt) => (
+            <button
+              key={amt}
+              type="button"
+              onClick={() => setResetAmt(amt)}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-mono ${resetAmt === amt ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200" : "border-white/10 bg-white/5 text-slate-300"}`}
+            >
+              ${amt.toLocaleString()}
+            </button>
+          ))}
+          <input
+            type="number"
+            min={100}
+            step={500}
+            className="input w-32 py-1.5 text-xs"
+            value={resetAmt}
+            onChange={(e) => setResetAmt(Number(e.target.value))}
+          />
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={resetPaper}
+            className="btn-danger px-4 py-1.5 text-xs"
+          >
+            {resetting ? "Resetting..." : "Reset Paper Balance"}
+          </button>
         </div>
       </Glass>
     </div>

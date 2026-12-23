@@ -106,7 +106,7 @@ export interface Mt5LogRow {
 export interface SessionInfo { session: string; utc: string; ist: string; day_progress: number }
 
 export interface Rules {
-  risk_per_trade_pct: number; max_risk_per_trade_pct: number; daily_drawdown_kill_pct: number; max_open_trades: number;
+  risk_per_trade_pct: number; max_risk_per_trade_pct: number; fixed_lot_size?: number; daily_drawdown_kill_pct: number; max_open_trades: number;
   min_rr: number; min_confidence: number; spread_limit_xau_points: number; spread_limit_btc_points: number;
   session_filter: boolean; allowed_sessions_xau: string[]; cooldown_minutes: number; news_filter: boolean; news_hours_utc: number[];
 }

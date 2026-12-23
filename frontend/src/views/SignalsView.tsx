@@ -1,102 +1,164 @@
-import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useStore } from "../store/useStore";
 import { Glass } from "../components/Glass";
-import { Mt5ExecutionLog, Mt5StatusCard } from "../components/Mt5Panels";
 import { api, post } from "../lib/api";
 import { dateTime, px, usd } from "../lib/format";
-import type { JournalRow, Mt5Position, PaperPosition } from "../lib/types";
+import type { JournalRow, PaperPosition } from "../lib/types";
 
-const isPaper = (p: PaperPosition | Mt5Position): p is PaperPosition => "entry_price" in p;
+interface ClosedTrade {
+  id: string;
+  signal_id: string | null;
+  instrument: string;
+  direction: "LONG" | "SHORT";
+  entry: number;
+  exit: number | null;
+  pnl: number | null;
+  closed_at: number | null;
+  reason: string | null;
+}
 
-function Positions() {
-  const positions = useStore((s) => s.positions);
-  const execution = useStore((s) => s.execution);
-  const close = async (p: PaperPosition | Mt5Position) => {
-    if (isPaper(p)) await post(`/api/paper/close/${p.id}`);
-    else await post(`/api/mt5/close/${p.ticket}`);
+const isPaper = (p: unknown): p is PaperPosition => typeof p === "object" && p !== null && "entry_price" in p;
+
+function LivePositions() {
+  const positions = useStore((s) => s.positions).filter(isPaper);
+  const candles = useStore((s) => s.candles);
+  const totalRunningPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl ?? 0) + (p.realized_pnl ?? 0), 0);
+
+  const close = async (id: string) => {
+    await post(`/api/paper/close/${id}`);
   };
+
   return (
-    <Glass className="p-4" title={`Open positions · ${execution === "mt5" ? "MT5" : "Paper"}`} right={<span className="num text-xs text-slate-400">{positions.length}</span>}>
-      {!positions.length && <p className="py-6 text-center text-sm text-slate-500">Flat. Approved signals will animate in here.</p>}
+    <Glass
+      className="p-3 sm:p-4"
+      title="Running Positions (Real-Time P&L)"
+      right={
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-slate-400">{positions.length} open</span>
+          {positions.length > 0 && (
+            <span className={`num rounded px-2 py-0.5 font-semibold ${totalRunningPnl >= 0 ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/15 text-rose-300"}`}>
+              {totalRunningPnl >= 0 ? "+" : ""}{usd(totalRunningPnl)}
+            </span>
+          )}
+        </div>
+      }
+    >
+      {!positions.length && (
+        <p className="py-5 text-center text-xs text-slate-500">No open positions right now. Approved signals appear here live.</p>
+      )}
       <div className="mt-2 space-y-2">
-        <AnimatePresence initial={false}>
-          {positions.map((p) => {
-            const paper = isPaper(p);
-            const dir = paper ? p.direction : p.type === "BUY" ? "LONG" : "SHORT";
-            const pnl = paper ? p.unrealized_pnl + p.realized_pnl : p.profit;
-            const key = paper ? p.id : String(p.ticket);
-            return (
-              <motion.div key={key} layout initial={{ opacity: 0, y: 24, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 80 }}
-                transition={{ type: "spring", stiffness: 300, damping: 24 }}
-                className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-black/25 p-3">
-                <span className={`chip ${dir === "LONG" ? "border-profit/50 text-emerald-300" : "border-loss/50 text-rose-300"}`}>{dir}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="font-display text-sm font-semibold text-white">
-                    {paper ? p.instrument : p.symbol} <span className="num text-xs text-slate-400">{p.volume} lots {paper ? "" : `· #${p.ticket}`}</span>
-                    {paper && p.tp1_hit && <span className="chip ml-2 border-profit/40 text-[9px] text-emerald-300">TP1 ✓</span>}
-                    {paper && p.breakeven && <span className="chip ml-1 border-cyan-neon/40 text-[9px] text-cyan-200">BE</span>}
+        {positions.map((p) => {
+          const liveC = candles[p.instrument]?.[candles[p.instrument]!.length - 1];
+          const livePx = liveC?.close;
+          const upnl = p.unrealized_pnl ?? 0;
+          const rpnl = p.realized_pnl ?? 0;
+          const totalPnl = upnl + rpnl;
+          return (
+            <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/30 p-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`chip ${p.direction === "LONG" ? "border-profit/50 text-emerald-300" : "border-loss/50 text-rose-300"}`}>
+                    {p.direction}
+                  </span>
+                  <span className="font-display text-sm font-semibold text-white">
+                    {p.instrument === "BTCUSD" ? "BTCUSDT" : "PAXGUSDT"}
+                  </span>
+                  <span className="num text-xs text-slate-400">{p.volume} lots</span>
+                  {p.tp1_hit && <span className="chip border-profit/40 text-[9px] text-emerald-300">TP1 ✓</span>}
+                  {p.breakeven && <span className="chip border-cyan-neon/40 text-[9px] text-cyan-200">BE</span>}
+                </div>
+                <div className="num mt-1 text-[11px] text-slate-400">
+                  Entry {px(p.entry_price)} {livePx ? `· Now ${px(livePx)}` : ""} · SL {px(p.stop_loss)} · TP1 {px(p.take_profit_1)}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <div className={`num text-sm font-bold ${totalPnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    {totalPnl >= 0 ? "+" : ""}{usd(totalPnl)}
                   </div>
-                  <div className="num mt-0.5 text-[11px] text-slate-400">
-                    @ {px(paper ? p.entry_price : p.price_open)} · SL {px(paper ? p.stop_loss : p.sl)} · TP {paper ? `${px(p.take_profit_1)} / ${px(p.take_profit_2)}` : px(p.tp)}
+                  <div className="num text-[10px] text-slate-400">
+                    Unrl {upnl >= 0 ? "+" : ""}{usd(upnl)}
                   </div>
                 </div>
-                <div className={`num text-sm font-semibold ${pnl >= 0 ? "text-profit" : "text-loss"}`}>{pnl >= 0 ? "+" : ""}{usd(pnl)}</div>
-                <button onClick={() => void close(p)} data-cursor="Close trade" className="btn-danger px-2.5 py-1 text-xs">Close</button>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
+                <button onClick={() => void close(p.id)} className="btn-danger px-2.5 py-1.5 text-xs">
+                  Close
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </Glass>
   );
 }
 
 function SignalFeed() {
-  const [rows, setRows] = useState<JournalRow[]>([]);
+  const [decisions, setDecisions] = useState<JournalRow[]>([]);
+  const [tradesBySig, setTradesBySig] = useState<Record<string, ClosedTrade>>({});
   const cycles = useStore((s) => s.lastCycle);
-  useEffect(() => {
-    api<{ decisions: JournalRow[] }>("/api/journal?limit=25").then((d) => setRows(d.decisions)).catch(() => undefined);
-  }, [cycles.XAUUSD?.cycle_id, cycles.BTCUSD?.cycle_id]);
-  const tone: Record<string, string> = { taken: "border-profit/50 text-emerald-300", vetoed: "border-loss/50 text-rose-300", skipped: "border-warn/50 text-amber-200", error: "border-loss/50 text-rose-300" };
-  return (
-    <Glass className="flex h-full min-h-0 flex-col p-4" title="Signal feed">
-      <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-        {!rows.length && <p className="py-6 text-center text-sm text-slate-500">No signals yet. Sweeps appear here the moment the Hunter finds one.</p>}
-        <AnimatePresence initial={false}>
-          {rows.map((r) => (
-            <motion.div key={r.id} layout initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}
-              className="flex items-start gap-2 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2 text-[12px]">
-              <span className={`chip flex-none ${tone[r.outcome] ?? "border-white/10 text-slate-300"}`}>{r.outcome}</span>
-              <div className="min-w-0">
-                <div className="text-slate-200"><b>{r.instrument}</b> · <span className="num text-slate-500">{dateTime(r.ts)}</span></div>
-                <div className="truncate text-slate-400">{r.summary}</div>
-              </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
-    </Glass>
-  );
-}
+  const positions = useStore((s) => s.positions).filter(isPaper);
 
-function Mt5Sync() {
-  const pos = useStore((s) => s.mt5Positions);
-  const deals = useStore((s) => s.mt5Deals);
-  const connected = useStore((s) => s.mt5?.connected);
-  if (!connected) return null;
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      api<{ decisions: JournalRow[]; trades: ClosedTrade[] }>("/api/journal?limit=40")
+        .then((d) => {
+          if (!active) return;
+          setDecisions(d.decisions || []);
+          const map: Record<string, ClosedTrade> = {};
+          (d.trades || []).forEach((t) => {
+            if (t.signal_id) map[t.signal_id] = t;
+          });
+          setTradesBySig(map);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const t = window.setInterval(load, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(t);
+    };
+  }, [cycles.XAUUSD?.cycle_id, cycles.BTCUSD?.cycle_id, positions.length]);
+
+  const tone: Record<string, string> = {
+    taken: "border-profit/50 text-emerald-300",
+    vetoed: "border-loss/50 text-rose-300",
+    skipped: "border-warn/50 text-amber-200",
+    error: "border-loss/50 text-rose-300",
+  };
+
   return (
-    <Glass className="p-4" title="MT5 terminal sync (every 2s)" glow="none">
-      <div className="mt-2 text-[11.5px] text-slate-400">{pos.length} open position(s) in the terminal · {deals.length} recent deal(s). Manual changes in MT5 show up here.</div>
-      <div className="mt-2 max-h-40 overflow-y-auto">
-        {deals.slice(0, 12).map((d) => (
-          <div key={d.ticket} className="num flex justify-between border-b border-white/[0.04] py-1 text-[11px] text-slate-300">
-            <span>#{d.ticket} {d.symbol} {d.type} {d.entry}</span>
-            <span>{d.volume} @ {px(d.price)}</span>
-            <span className={d.profit >= 0 ? "text-profit" : "text-loss"}>{usd(d.profit)}</span>
-            {d.quantpilot && <span className="text-cyan-300">QP</span>}
-          </div>
-        ))}
+    <Glass className="flex h-full min-h-[300px] flex-col p-3 sm:p-4" title="Signals & Trade P&L History">
+      <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+        {!decisions.length && <p className="py-6 text-center text-xs text-slate-500">No signals recorded yet.</p>}
+        {decisions.map((r) => {
+          const openMatch = r.signal_id ? positions.find((p) => p.signal_id === r.signal_id) : undefined;
+          const closedMatch = r.signal_id ? tradesBySig[r.signal_id] : undefined;
+          const pnl = openMatch ? (openMatch.unrealized_pnl ?? 0) + (openMatch.realized_pnl ?? 0) : closedMatch?.pnl;
+          return (
+            <div key={r.id} className="flex items-start justify-between gap-2 rounded-lg border border-white/[0.06] bg-black/25 px-3 py-2 text-[12px]">
+              <div className="flex min-w-0 items-start gap-2">
+                <span className={`chip flex-none ${tone[r.outcome] ?? "border-white/10 text-slate-300"}`}>{r.outcome}</span>
+                <div className="min-w-0">
+                  <div className="text-slate-200">
+                    <b>{r.instrument === "BTCUSD" ? "BTCUSDT" : "PAXGUSDT"}</b> · <span className="num text-slate-500">{dateTime(r.ts)}</span>
+                  </div>
+                  <div className="truncate text-[11px] text-slate-400">{r.summary}</div>
+                </div>
+              </div>
+              {pnl != null && (
+                <div className="flex-none text-right">
+                  <div className={`num text-xs font-bold ${pnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    {pnl >= 0 ? "+" : ""}{usd(pnl)}
+                  </div>
+                  <div className="text-[9.5px] text-slate-500">{openMatch ? "LIVE" : closedMatch?.reason ?? "CLOSED"}</div>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </Glass>
   );
@@ -106,13 +168,10 @@ export function SignalsView() {
   return (
     <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto pb-2 xl:grid-cols-2">
       <div className="flex min-h-0 flex-col gap-3">
-        <Positions />
-        <Mt5Sync />
-        <div className="min-h-[300px] flex-1"><SignalFeed /></div>
+        <LivePositions />
       </div>
-      <div className="flex min-h-0 flex-col gap-3">
-        <Mt5StatusCard />
-        <div className="min-h-[280px] flex-1"><Mt5ExecutionLog /></div>
+      <div className="min-h-0">
+        <SignalFeed />
       </div>
     </div>
   );

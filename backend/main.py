@@ -360,6 +360,29 @@ async def paper_close(pos_id: str) -> dict:
     return {"ok": True, "position": d}
 
 
+class PaperResetBody(BaseModel):
+    starting_balance: float = 10000.0
+
+
+@app.post("/api/paper/reset")
+async def paper_reset(body: PaperResetBody) -> dict:
+    bal = max(100.0, min(float(body.starting_balance), 10_000_000.0))
+    s = svc()
+    from .core.paper_engine import PaperEngine
+    s.paper = PaperEngine(bal)
+    s.guardian_state.day_start_equity = bal
+    s.guardian_state.kill_switch = False
+    s.db._exec("DELETE FROM trades")
+    s.db.kv_set("paper_state", {"balance": bal, "positions": []})
+    hub.emit("market", {
+        "kpis": s.kpis(),
+        "positions": [],
+        "equity_point": {"time": int(time.time()), "equity": bal},
+        "mode": s.mode_label(),
+    })
+    return {"ok": True, "balance": bal, "equity": bal}
+
+
 class BacktestBody(BaseModel):
     instrument: str = "XAUUSD"
     days: int = 45

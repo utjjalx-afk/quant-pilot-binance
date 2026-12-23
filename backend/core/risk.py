@@ -19,6 +19,7 @@ class RiskRules:
 
     risk_per_trade_pct: float = 1.0
     max_risk_per_trade_pct: float = 2.0
+    fixed_lot_size: float = 0.0  # 0 = Auto Risk% sizing; >0 = Manual Lot Size
     daily_drawdown_kill_pct: float = 4.0
     max_open_trades: int = 2
     min_rr: float = 2.0
@@ -56,6 +57,8 @@ class RiskRules:
             errs.append("Spread limits must be positive.")
         if int(merged["cooldown_minutes"]) < 0:
             errs.append("Cooldown cannot be negative.")
+        if float(merged.get("fixed_lot_size", 0.0)) < 0 or float(merged.get("fixed_lot_size", 0.0)) > 50.0:
+            errs.append("Fixed lot size must be between 0 (Auto) and 50.")
         return errs
 
     def update(self, values: dict) -> list[str]:
@@ -189,10 +192,16 @@ def evaluate(
     cooling = last is not None and (now - last) < rules.cooldown_minutes * 60
     checks.append(Check("Duplicate / cooldown", not dup and not cooling, "Duplicate signal" if dup else ("Level on cooldown" if cooling else "Fresh signal")))
 
-    risk_pct = min(rules.risk_per_trade_pct, rules.max_risk_per_trade_pct)
-    vol, risk_amt = lot_size(equity, risk_pct, entry, stop, spec, tick_value, tick_size)
-    checks.append(Check("Position size", vol > 0, f"{vol} lots risking ${risk_amt:,.2f} ({risk_pct}%)" if vol > 0 else "Stop too wide for minimum lot at this risk"))
-    if vol > 0 and equity > 0 and risk_amt / equity * 100 > rules.max_risk_per_trade_pct + 1e-6:
-        checks[-1] = Check("Position size", False, f"Minimum lot risks {risk_amt / equity * 100:.2f}% (> {rules.max_risk_per_trade_pct}%)")
+    if getattr(rules, "fixed_lot_size", 0.0) > 0:
+        vol = normalize_volume(float(rules.fixed_lot_size), spec.volume_min, spec.volume_step, spec.volume_max)
+        loss_per_lot = (abs(entry - stop) / tick_size) * tick_value if (tick_value and tick_size) else abs(entry - stop) * spec.contract_size
+        risk_amt = round(vol * loss_per_lot, 2)
+        checks.append(Check("Position size", vol > 0, f"{vol} fixed lots (risking ${risk_amt:,.2f})" if vol > 0 else "Invalid fixed lot size"))
+    else:
+        risk_pct = min(rules.risk_per_trade_pct, rules.max_risk_per_trade_pct)
+        vol, risk_amt = lot_size(equity, risk_pct, entry, stop, spec, tick_value, tick_size)
+        checks.append(Check("Position size", vol > 0, f"{vol} lots risking ${risk_amt:,.2f} ({risk_pct}%)" if vol > 0 else "Stop too wide for minimum lot at this risk"))
+        if vol > 0 and equity > 0 and risk_amt / equity * 100 > rules.max_risk_per_trade_pct + 1e-6:
+            checks[-1] = Check("Position size", False, f"Minimum lot risks {risk_amt / equity * 100:.2f}% (> {rules.max_risk_per_trade_pct}%)")
 
     return checks, vol, risk_amt

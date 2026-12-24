@@ -448,11 +448,28 @@ class OptionsEngine:
                 tp_target = credit * tp_map.get(strat, 0.65)
                 sl_limit = -credit * sl_map.get(strat, 1.50)
                 unr = float(marked["unrealized_pnl"])
+                peak_pnl = max(float(open_pos.get("peak_pnl") or unr), unr)
+                be_locked = bool(open_pos.get("be_locked") or (credit > 0 and peak_pnl >= credit * 0.40))
+                if peak_pnl != open_pos.get("peak_pnl") or be_locked != open_pos.get("be_locked"):
+                    open_pos["peak_pnl"] = round(peak_pnl, 2)
+                    open_pos["be_locked"] = be_locked
+                    j["open_pos"] = open_pos
+                    self._save_journal(j, bid)
+
+                effective_sl = 0.0 if be_locked else sl_limit
+                regime_now = str((sig.get("regime") or {}).get("regime") or "")
+                regime_flip = (
+                    (strat == "3_Bear_Call_Downtrend_Pro" and regime_now == "UPTREND")
+                    or (strat == "4_Put_Spread_Uptrend_Pro" and regime_now == "DOWNTREND")
+                )
+
                 reason = None
                 if unr >= tp_target and credit > 0:
                     reason = "Auto TP"
-                elif unr <= sl_limit and credit > 0:
-                    reason = "Auto SL"
+                elif regime_flip:
+                    reason = "Regime Flip Exit"
+                elif unr <= effective_sl and credit > 0:
+                    reason = "Breakeven Lock Exit" if be_locked else "Auto SL"
                 elif float(marked["dte_left"]) <= 0.05:
                     reason = "Auto Expiry"
                 if reason:

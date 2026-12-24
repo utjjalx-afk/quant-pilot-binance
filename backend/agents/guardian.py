@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from ..core.expectancy_governor import check_expectancy
 from ..core.indicators import SPECS
 from ..core.models import AgentResult, AgentStatus
 from ..core.risk import evaluate
@@ -50,8 +51,12 @@ class GuardianAgent(Agent):
             now=svc.clock(),
         )
         ctx.checks = [c.__dict__ for c in checks]
+        exp_ok, _, _, exp_detail = check_expectancy(svc.db, ctx.instrument, setup.direction)
+        ctx.checks.append({"name": "Expectancy Governor", "passed": exp_ok, "detail": exp_detail})
         ctx.volume, ctx.risk_amount = vol, risk_amt
         failed = [c for c in checks if not c.passed]
+        if not exp_ok:
+            failed.append(type("ExpFail", (), {"name": "Expectancy Governor", "detail": exp_detail})())
         svc.guardian_state.processed_ids.add(setup.signal_id)
         if failed:
             ctx.halted = True

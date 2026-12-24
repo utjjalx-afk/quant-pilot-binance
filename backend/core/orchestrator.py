@@ -281,6 +281,8 @@ class Orchestrator:
             if ev["type"] in ("sl", "stop", "tp2"):
                 pos["venue"] = "paper"
                 svc.db.record_trade(pos)
+                from .expectancy_governor import record_trade
+                record_trade(svc.db, instrument, str(pos.get("direction", "LONG")), float(pos.get("pnl") or 0.0))
             svc.save_paper_state()
             svc.hub.emit("position_event", {"instrument": instrument, **ev})
             title = {"tp1": "TP1 hit · 50% closed", "tp2": "TP2 hit · trade closed", "be": "Stop moved to break-even",

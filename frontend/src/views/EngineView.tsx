@@ -29,11 +29,11 @@ const CORE_MODULES = [
   },
   {
     id: "aegis_risk",
-    file: "backend/core/risk.py",
-    title: "AEGIS Risk + Optional LLM",
+    file: "backend/core/risk.py · expectancy_governor.py",
+    title: "AEGIS Risk + 20-Trade Expectancy Governor",
     parent: "Inside Guardian",
     color: "#10b981",
-    desc: "Enforces spread, drawdown, RR, cooldown, kill-switch & lot sizing. Runs optional LLM Analyst check only when an API key is configured.",
+    desc: "Enforces spread, drawdown, RR, cooldown, kill-switch & lot sizing — plus NEXUS 20-trade rolling Expectancy Governor (auto-blocks losing sides).",
   },
   {
     id: "paper_mt5_journal",

@@ -90,6 +90,7 @@ async def state() -> dict:
         "mt5": s.mt5.last_health, "mt5_sync": s.state.mt5_sync, "confirm_phrase": CONFIRM_PHRASE,
         "kill_switch": s.guardian_state.kill_switch, "mt5_mode_env": settings.mt5_mode,
         "auto_trading": {"futures": s.auto_futures, "options": s.auto_options, "options_lot": s.auto_options_lot},
+        "expectancy": __import__("backend.core.expectancy_governor", fromlist=["summary"]).summary(s.db),
     }
 
 
@@ -356,6 +357,8 @@ async def paper_close(pos_id: str) -> dict:
     s.paper._close(pos, s.last_price(pos.instrument), "Manual close", s.clock())
     d = pos.model_dump()
     s.db.record_trade(d)
+    from .core.expectancy_governor import record_trade
+    record_trade(s.db, pos.instrument, pos.direction, float(d.get("pnl") or 0.0))
     s.save_paper_state()
     hub.emit("position_event", {"instrument": pos.instrument, "type": "manual", "position": d})
     return {"ok": True, "position": d}
@@ -375,6 +378,8 @@ async def paper_reset(body: PaperResetBody) -> dict:
     s.guardian_state.kill_switch = False
     s.db._exec("DELETE FROM trades")
     s.db.kv_set("paper_state", {"balance": bal, "positions": []})
+    from .core.expectancy_governor import reset as reset_exp
+    reset_exp(s.db)
     hub.emit("market", {
         "kpis": s.kpis(),
         "positions": [],

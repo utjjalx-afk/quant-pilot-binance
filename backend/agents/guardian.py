@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from ..core.indicators import SPECS
 from ..core.models import AgentResult, AgentStatus
 from ..core.risk import evaluate
+from .analyst import mock_decision
 from .base import Agent, CycleContext
 
 
@@ -15,8 +16,22 @@ class GuardianAgent(Agent):
 
     def _run(self, ctx: CycleContext) -> AgentResult:
         svc = ctx.services
-        setup, decision = ctx.setup, ctx.decision
-        assert setup is not None and decision is not None
+        setup = ctx.setup
+        assert setup is not None
+        if ctx.decision is None:
+            # Run optional LLM Analyst only when an API key is configured; otherwise deterministic Quant decision
+            if getattr(svc, "analyst", None) is not None and svc.analyst.mode != "mock":
+                ares = svc.analyst.run(ctx)
+                if ctx.halted or ctx.decision is None:
+                    return AgentResult(
+                        agent=self.name, status=AgentStatus.VETO, confidence=0.0,
+                        summary=f"VETO (LLM Analyst): {ares.summary}", data={"analyst": ares.data},
+                    )
+            else:
+                ctx.decision = mock_decision(setup, (svc.params.min_ext_pips + svc.params.max_ext_pips) / 2
+                                             if setup.extension_unit == "pips"
+                                             else (svc.params.min_ext_pct + svc.params.max_ext_pct) / 2)
+        decision = ctx.decision
         plan = decision.trade_plan
         hour = datetime.fromtimestamp(setup.confirm_time, tz=timezone.utc).hour
         spec = SPECS[ctx.instrument]

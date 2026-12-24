@@ -18,6 +18,9 @@ export async function loadState(): Promise<void> {
     lastCycle: d.last_cycle as never,
     mt5Positions: ((d.mt5_sync as { positions: Mt5Position[] })?.positions ?? []),
     mt5Deals: ((d.mt5_sync as { deals: Mt5Deal[] })?.deals ?? []),
+    autoFutures: ((d.auto_trading as { futures?: boolean })?.futures ?? true),
+    autoOptions: ((d.auto_trading as { options?: boolean })?.options ?? true),
+    optionsLot: ((d.auto_trading as { options_lot?: number })?.options_lot ?? S().optionsLot),
   });
 }
 
@@ -93,6 +96,13 @@ function handle(msg: Msg): void {
       break;
     case "settings":
       s.set({ rules: d.rules, params: d.params });
+      break;
+    case "auto_trading":
+      s.set({
+        autoFutures: d.futures ?? s.autoFutures,
+        autoOptions: d.options ?? s.autoOptions,
+        optionsLot: d.options_lot ?? s.optionsLot,
+      });
       break;
     case "kill_switch":
       play("kill");

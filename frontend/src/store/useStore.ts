@@ -58,9 +58,13 @@ interface State {
   ticker: AgentResult[];
   toasts: Toast[];
   backtestProgress: number;
+  optionsLot: number;
+  autoFutures: boolean;
+  autoOptions: boolean;
   // actions
   set: (p: Partial<State>) => void;
   setView: (v: ViewId) => void;
+  setOptionsLot: (lot: number) => void;
   toggle: (k: "beginner" | "sound" | "force2D") => void;
   pushToast: (t: Omit<Toast, "id">) => void;
   dropToast: (id: number) => void;
@@ -115,9 +119,20 @@ export const useStore = create<State>((set, get) => ({
   ticker: [],
   toasts: [],
   backtestProgress: 0,
+  autoFutures: true,
+  autoOptions: true,
+  optionsLot: (() => {
+    const raw = Number(store?.getItem("qp_options_lot") ?? 0.1);
+    return Number.isFinite(raw) && raw >= 0.01 ? raw : 0.1;
+  })(),
 
   set: (p) => set(p),
   setView: (v) => set({ view: v, paletteOpen: false }),
+  setOptionsLot: (lot) => {
+    const clean = Math.max(0.01, Math.min(2.0, Number(lot) || 0.1));
+    store?.setItem("qp_options_lot", String(clean));
+    set({ optionsLot: clean });
+  },
   toggle: (k) => {
     const next = !get()[k];
     store?.setItem(k === "beginner" ? "qp_beginner" : k === "sound" ? "qp_sound" : "qp_force2d", next ? "1" : "0");

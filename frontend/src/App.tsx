@@ -12,6 +12,8 @@ import { StrategiesView } from "./views/StrategiesView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { ViewId } from "./lib/types";
 
+const EngineView = lazy(() => import("./views/EngineView").then((m) => ({ default: m.EngineView })));
+const OptionsView = lazy(() => import("./views/OptionsView").then((m) => ({ default: m.OptionsView })));
 const ChartView = lazy(() => import("./views/ChartView").then((m) => ({ default: m.ChartView })));
 const SignalsView = lazy(() => import("./views/SignalsView").then((m) => ({ default: m.SignalsView })));
 const BacktestView = lazy(() => import("./views/BacktestView").then((m) => ({ default: m.BacktestView })));
@@ -34,6 +36,8 @@ function Banner() {
 function View({ id }: { id: ViewId }) {
   switch (id) {
     case "strategies": return <StrategiesView />;
+    case "engine": return <EngineView />;
+    case "options": return <OptionsView />;
     case "chart": return <ChartView />;
     case "signals": return <SignalsView />;
     case "backtest": return <BacktestView />;

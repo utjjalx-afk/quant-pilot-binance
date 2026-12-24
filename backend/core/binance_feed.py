@@ -1,8 +1,8 @@
-"""Live Binance Public Spot API market data feed (no API key required).
+"""Live Binance USD-M Futures Public API market data feed (no API key required).
 
 Maps Quant Pilot instruments:
-  - BTCUSD -> BTCUSDT
-  - XAUUSD -> PAXGUSDT (Tokenized Gold)
+  - BTCUSD -> BTCUSDT (Binance Futures)
+  - XAUUSD -> PAXGUSDT (Binance Futures Gold)
 """
 from __future__ import annotations
 
@@ -21,22 +21,24 @@ SYMBOL_MAP: dict[str, str] = {
 }
 
 ENDPOINTS = [
-    "https://api.binance.com",
-    "https://data-api.binance.vision",
+    ("https://fapi.binance.com", "/fapi/v1/klines", "/fapi/v1/ticker/price"),
+    ("https://api.binance.com", "/api/v3/klines", "/api/v3/ticker/price"),
+    ("https://data-api.binance.vision", "/api/v3/klines", "/api/v3/ticker/price"),
 ]
 
 
 class BinanceFeed:
-    """Fetches and caches live Binance klines + ticker prices."""
+    """Fetches and caches live Binance Futures klines + ticker prices (with Spot fallback)."""
 
     def __init__(self) -> None:
         self._session = requests.Session()
-        self._session.headers.update({"User-Agent": "QuantPilot-Binance/1.0"})
-        self._cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+        self._session.headers.update({"User-Agent": "QuantPilot-BinanceFutures/1.0"})
+        self._cache: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
         self._prices: dict[str, float] = {}
 
-    def _get(self, path: str, params: dict) -> Optional[dict | list]:
-        for base in ENDPOINTS:
+    def _get(self, kind: str, params: dict) -> Optional[dict | list]:
+        for base, klines_path, price_path in ENDPOINTS:
+            path = klines_path if kind == "klines" else price_path
             try:
                 r = self._session.get(f"{base}{path}", params=params, timeout=8)
                 if r.status_code == 200:
@@ -47,15 +49,15 @@ class BinanceFeed:
 
     def klines(self, instrument: str, interval: str = "5m", limit: int = 250, ttl_s: float = 10.0) -> list[dict]:
         """Return OHLCV list[{time, open, high, low, close, volume}] in UTC seconds."""
-        key = (instrument, interval)
+        key = (instrument, interval, "hist" if limit > 10 else "tick")
         now = time.time()
         if key in self._cache:
             ts, cached = self._cache[key]
             if now - ts < ttl_s and len(cached) >= min(limit, 50):
-                return cached
+                return cached[-limit:] if len(cached) > limit else cached
 
         sym = SYMBOL_MAP.get(instrument, instrument)
-        raw = self._get("/api/v3/klines", {"symbol": sym, "interval": interval, "limit": limit})
+        raw = self._get("klines", {"symbol": sym, "interval": interval, "limit": limit})
         if not isinstance(raw, list) or not raw:
             return self._cache.get(key, (0.0, []))[1]
 
@@ -85,7 +87,7 @@ class BinanceFeed:
 
     def last_price(self, instrument: str) -> float:
         sym = SYMBOL_MAP.get(instrument, instrument)
-        data = self._get("/api/v3/ticker/price", {"symbol": sym})
+        data = self._get("price", {"symbol": sym})
         if isinstance(data, dict) and "price" in data:
             p = float(data["price"])
             self._prices[instrument] = p

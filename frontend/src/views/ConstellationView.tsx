@@ -137,7 +137,7 @@ export function ConstellationView() {
       </div>
       <div className="pointer-events-none absolute left-4 top-4 z-10">
         <div className="font-display text-xl font-semibold text-white">Agent Constellation</div>
-        <div className="mt-0.5 text-xs text-slate-400">Scout → Cartographer → Hunter → Analyst → Guardian → Executioner → Chronicler · click an orb to inspect {use2D ? "· 2D mode" : "· drag to orbit"}</div>
+        <div className="mt-0.5 text-xs text-slate-400">Scout → Hunter → Guardian → Executioner · click an orb to inspect {use2D ? "· 2D mode" : "· drag to orbit"}</div>
       </div>
       <Ticker />
       <AnimatePresence>{selected && <AgentPanel key={selected} name={selected} />}</AnimatePresence>

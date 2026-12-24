@@ -1,7 +1,7 @@
 export type AgentName = "Scout" | "Cartographer" | "Hunter" | "Analyst" | "Guardian" | "Executioner" | "Chronicler";
 export type AgentStatus = "ok" | "skip" | "veto" | "error";
 export type Instrument = "XAUUSD" | "BTCUSD";
-export type ViewId = "strategies" | "chart" | "signals" | "backtest" | "journal" | "settings";
+export type ViewId = "strategies" | "engine" | "options" | "chart" | "signals" | "backtest" | "journal" | "settings";
 
 export interface AgentResult {
   agent: AgentName;
@@ -137,11 +137,8 @@ export interface BacktestResult {
 }
 
 export const AGENTS: { name: AgentName; role: string; color: string; blurb: string }[] = [
-  { name: "Scout", role: "Data", color: "#22d3ee", blurb: "Pulls 5M/15M/4H/Daily candles, spread and account state from MT5 or the demo feed." },
-  { name: "Cartographer", role: "Liquidity Mapper", color: "#38bdf8", blurb: "Maps PDH/PDL, Asian range, 4H swings and equal highs/lows where stops rest." },
-  { name: "Hunter", role: "Sweep Detector", color: "#a78bfa", blurb: "Detects a wick through a level plus a displacement close back inside the range." },
-  { name: "Analyst", role: "Claude", color: "#8b5cf6", blurb: "Claude reviews the candidate and returns strict JSON. It can only refine or reject." },
-  { name: "Guardian", role: "AEGIS Risk", color: "#10b981", blurb: "Hard vetoes: spread, drawdown, RR, confidence, session, cooldown, lot sizing." },
-  { name: "Executioner", role: "Execution", color: "#f59e0b", blurb: "Sends approved orders to the paper engine or MT5 with SL/TP, BE and partials." },
-  { name: "Chronicler", role: "Journal", color: "#f472b6", blurb: "Logs every decision with the full trace and writes the end-of-day review." },
+  { name: "Scout", role: "Data", color: "#22d3ee", blurb: "Pulls 5M/15M/4H/1D candles, spread and account state from Binance, MT5 or Demo." },
+  { name: "Hunter", role: "Regime & Strategy", color: "#a78bfa", blurb: "Detects 4H regime (Mausam) & runs QuantDesk strategies (with lazy liquidity fallback)." },
+  { name: "Guardian", role: "AEGIS Risk", color: "#10b981", blurb: "Hard vetoes: spread, drawdown, RR, confidence, cooldown, lot sizing + optional LLM gate." },
+  { name: "Executioner", role: "Execution & Journal", color: "#f59e0b", blurb: "Sends approved orders to Paper/MT5 with SL/TP and logs every decision to SQLite." },
 ];

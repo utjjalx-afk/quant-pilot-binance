@@ -3,6 +3,7 @@ import { createChart, LineStyle, type IChartApi, type IPriceLine, type ISeriesAp
 import { useStore } from "../store/useStore";
 import { api } from "../lib/api";
 import { Glass } from "../components/Glass";
+import { OptionPayoffChart, type OptionLeg } from "../components/OptionPayoffChart";
 import type { Candle, Instrument, PaperPosition } from "../lib/types";
 import { px, usd } from "../lib/format";
 
@@ -73,14 +74,24 @@ export function ChartView() {
   const instrument = useStore((s) => s.instrument);
   const positions = useStore((s) => s.positions);
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
+  const wsCandles = useStore((s) => s.candles[s.instrument]);
 
+  const [chartMode, setChartMode] = useState<"futures" | "option">("futures");
+  const [optBotId, setOptBotId] = useState<"bot_4h" | "bot_1d">("bot_4h");
+  const [optState, setOptState] = useState<any>(null);
   const [tf, setTf] = useState<TF>("15m");
   const [tfCandles, setTfCandles] = useState<Candle[]>([]);
   const [closedTrades, setClosedTrades] = useState<ClosedTradeRow[]>([]);
   const [lastUpdated, setLastUpdated] = useState<string>("");
+  const lastRenderedRef = useRef<{ key: string; len: number; firstTime: number; lastTime: number }>({
+    key: "",
+    len: 0,
+    firstTime: 0,
+    lastTime: 0,
+  });
 
   useEffect(() => {
-    if (!el.current) return;
+    if (chartMode !== "futures" || !el.current) return;
     const c = createChart(el.current, {
       autoSize: true,
       layout: { background: { color: "transparent" }, textColor: "#94a3b8", fontFamily: "JetBrains Mono", fontSize: 11 },
@@ -102,8 +113,29 @@ export function ChartView() {
       chart.current = null;
       series.current = null;
       lines.current = [];
+      fittedKey.current = "";
     };
-  }, []);
+  }, [chartMode]);
+
+  // Poll Option Payoff state when in Option Payoff mode
+  useEffect(() => {
+    if (chartMode !== "option") return;
+    let active = true;
+    const loadOpt = async () => {
+      try {
+        const res = await api<any>(`/api/options/state?bot_id=${optBotId}`);
+        if (active && res?.ok) setOptState(res);
+      } catch {
+        // handled by api
+      }
+    };
+    loadOpt();
+    const t = window.setInterval(loadOpt, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(t);
+    };
+  }, [chartMode, optBotId]);
 
   // Poll live Binance candles every 5s + saved closed paper trades from SQLite DB
   useEffect(() => {
@@ -127,20 +159,63 @@ export function ChartView() {
       }
     };
     fetchAll();
-    const timer = window.setInterval(fetchAll, 5000);
+    const timer = window.setInterval(fetchAll, 2500);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
   }, [instrument, tf, positions.length]);
 
-  // Render candles
+  // Apply real-time WebSocket ticks immediately onto the forming candle
+  useEffect(() => {
+    if (!wsCandles?.length || !tfCandles.length) return;
+    const latestTick = wsCandles[wsCandles.length - 1];
+    if (!latestTick) return;
+    setTfCandles((prev) => {
+      if (!prev.length) return prev;
+      const last = prev[prev.length - 1];
+      if (last.close === latestTick.close && last.high >= latestTick.close && last.low <= latestTick.close) {
+        return prev;
+      }
+      const updated: Candle = {
+        ...last,
+        close: latestTick.close,
+        high: Math.max(last.high, latestTick.close),
+        low: Math.min(last.low, latestTick.close),
+      };
+      setLastUpdated(new Date().toLocaleTimeString());
+      return [...prev.slice(0, -1), updated];
+    });
+  }, [wsCandles]);
+
+  // Render candles smoothly (update() for live forming bar, setData() only on TF/instrument switch or new bar)
   useEffect(() => {
     if (!series.current || !tfCandles.length) return;
-    series.current.setData(
-      tfCandles.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })),
-    );
     const key = `${instrument}:${tf}`;
+    const firstTime = tfCandles[0].time;
+    const last = tfCandles[tfCandles.length - 1];
+    const prevMeta = lastRenderedRef.current;
+
+    if (
+      prevMeta.key === key &&
+      prevMeta.len === tfCandles.length &&
+      prevMeta.firstTime === firstTime &&
+      prevMeta.lastTime === last.time
+    ) {
+      series.current.update({
+        time: last.time as UTCTimestamp,
+        open: last.open,
+        high: last.high,
+        low: last.low,
+        close: last.close,
+      });
+    } else {
+      series.current.setData(
+        tfCandles.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })),
+      );
+      lastRenderedRef.current = { key, len: tfCandles.length, firstTime, lastTime: last.time };
+    }
+
     if (fittedKey.current !== key) {
       chart.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, tfCandles.length - 120), to: tfCandles.length + 6 });
       fittedKey.current = key;
@@ -224,7 +299,73 @@ export function ChartView() {
   const closedTotalPnl = closedTrades.reduce((acc, t) => acc + (t.pnl ?? 0), 0);
 
   return (
-    <div className="flex h-full flex-col gap-2.5">
+    <div className="flex h-full flex-col gap-2.5 overflow-y-auto">
+      {/* Mode Switcher: Futures Live Chart vs Option Payoff */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/80 p-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setChartMode("futures")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              chartMode === "futures" ? "border border-cyan-400/50 bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Futures Live Chart
+          </button>
+          <button
+            onClick={() => setChartMode("option")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              chartMode === "option" ? "border border-amber-400/50 bg-amber-500/20 text-amber-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Option Payoff Chart
+          </button>
+        </div>
+        {chartMode === "option" && (
+          <div className="flex items-center gap-1.5">
+            {(["bot_4h", "bot_1d"] as const).map((bid) => (
+              <button
+                key={bid}
+                onClick={() => setOptBotId(bid)}
+                className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                  optBotId === bid ? "border border-violet-400/50 bg-violet-500/20 text-violet-200" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {bid === "bot_4h" ? "Bot 1: 4H_Base" : "Bot 2: 1D_Pure"}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {chartMode === "option" ? (
+        (() => {
+          const m = optState?.market;
+          const openPos = optState?.open_pos;
+          const play = m?.play;
+          const legs: OptionLeg[] = openPos?.legs ?? play?.legs ?? [];
+          if (!m?.spot || !legs.length) {
+            return (
+              <Glass className="p-6 text-center text-xs text-slate-400" glow="none">
+                {optState ? "No active or open Option position for this bot right now." : "Loading live Option Payoff Chart..."}
+              </Glass>
+            );
+          }
+          const qtyUsed = openPos ? openPos.qty : 0.1;
+          return (
+            <OptionPayoffChart
+              title={openPos ? `${openPos.label} (OPEN)` : play.label}
+              spot={m.spot}
+              iv={m.iv}
+              qty={qtyUsed}
+              creditUsd={openPos ? openPos.credit_usd : play.credit_per_btc * qtyUsed}
+              maxLossUsd={openPos ? openPos.max_loss_usd : play.max_loss_per_btc * qtyUsed}
+              dteLeft={openPos ? openPos.dte_left : play.hold_days}
+              legs={legs}
+            />
+          );
+        })()
+      ) : (
+        <>
       <Glass className="flex min-h-[340px] flex-1 flex-col p-2.5 sm:min-h-[420px] sm:p-3" glow="none">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
           <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-3">
@@ -255,9 +396,14 @@ export function ChartView() {
               </span>
             )}
             {lastBar && (
-              <span className="num hidden text-slate-200 md:inline">
-                O {lastBar.open.toFixed(2)} · H {lastBar.high.toFixed(2)} · L {lastBar.low.toFixed(2)} · C {lastBar.close.toFixed(2)}
-              </span>
+              <>
+                <span className="num rounded border border-white/10 bg-white/5 px-2 py-0.5 font-semibold text-white">
+                  {px(lastBar.close, instrument)}
+                </span>
+                <span className="num hidden text-slate-200 md:inline">
+                  O {lastBar.open.toFixed(2)} · H {lastBar.high.toFixed(2)} · L {lastBar.low.toFixed(2)} · C {lastBar.close.toFixed(2)}
+                </span>
+              </>
             )}
             {lastUpdated && <span className="hidden text-[11px] text-slate-500 lg:inline">upd {lastUpdated}</span>}
           </div>
@@ -314,6 +460,8 @@ export function ChartView() {
           </div>
         )}
       </Glass>
+        </>
+      )}
     </div>
   );
 }

@@ -89,6 +89,7 @@ async def state() -> dict:
         "rules": s.rules.to_dict(), "params": s.params.to_dict(),
         "mt5": s.mt5.last_health, "mt5_sync": s.state.mt5_sync, "confirm_phrase": CONFIRM_PHRASE,
         "kill_switch": s.guardian_state.kill_switch, "mt5_mode_env": settings.mt5_mode,
+        "auto_trading": {"futures": s.auto_futures, "options": s.auto_options, "options_lot": s.auto_options_lot},
     }
 
 
@@ -101,7 +102,7 @@ async def candles(instrument: str = "XAUUSD", interval: str = "5m", n: int = 400
         interval = "5m"
     n = max(50, min(n, 2000))
     if s.state.data_source == "binance":
-        data = await asyncio.to_thread(s.binance.klines, instrument, interval, n, 5.0)
+        data = await asyncio.to_thread(s.binance.klines, instrument, interval, n, 1.5)
     elif s.state.data_source == "mt5" and s.mt5.connected:
         data = await asyncio.to_thread(s.mt5.rates, instrument, "M5", n)
     else:
@@ -408,6 +409,72 @@ async def review_now() -> dict:
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     text = await asyncio.to_thread(orch().write_review, day)
     return {"ok": True, "day": day, "text": text}
+
+
+# ============================================================ BTC Options endpoints (Delta Exchange IV + Binance Futures)
+def _opt_eng():
+    return svc().options
+
+
+class AutoTradingBody(BaseModel):
+    futures: Optional[bool] = None
+    options: Optional[bool] = None
+    options_lot: Optional[float] = None
+
+
+@app.get("/api/auto-trading")
+async def get_auto_trading() -> dict:
+    s = svc()
+    return {"ok": True, "futures": s.auto_futures, "options": s.auto_options, "options_lot": s.auto_options_lot}
+
+
+@app.post("/api/auto-trading")
+async def set_auto_trading(body: AutoTradingBody) -> dict:
+    s = svc()
+    if body.futures is not None:
+        s.auto_futures = bool(body.futures)
+    if body.options is not None:
+        s.auto_options = bool(body.options)
+    if body.options_lot is not None:
+        s.auto_options_lot = max(0.01, min(2.0, float(body.options_lot)))
+    payload = {"futures": s.auto_futures, "options": s.auto_options, "options_lot": s.auto_options_lot}
+    s.db.kv_set("auto_trading", payload)
+    hub.emit("auto_trading", payload)
+    return {"ok": True, **payload}
+
+
+@app.get("/api/options/state")
+async def options_state(bot_id: str = "bot_4h") -> dict:
+    return await asyncio.to_thread(_opt_eng().state, bot_id)
+
+
+class OptionExecuteBody(BaseModel):
+    qty: float = 0.10
+    bot_id: str = "bot_4h"
+
+
+class OptionBotBody(BaseModel):
+    bot_id: str = "bot_4h"
+
+
+class OptionResetBody(BaseModel):
+    starting_balance: float = 10000.0
+    bot_id: str = "bot_4h"
+
+
+@app.post("/api/options/execute")
+async def options_execute(body: OptionExecuteBody) -> dict:
+    return await asyncio.to_thread(_opt_eng().execute_paper, body.qty, body.bot_id)
+
+
+@app.post("/api/options/close")
+async def options_close(body: OptionBotBody) -> dict:
+    return await asyncio.to_thread(_opt_eng().close_paper, body.bot_id)
+
+
+@app.post("/api/options/reset")
+async def options_reset(body: OptionResetBody) -> dict:
+    return await asyncio.to_thread(_opt_eng().reset_paper, body.starting_balance, body.bot_id)
 
 
 # ============================================================ MT5 endpoints

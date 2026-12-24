@@ -15,11 +15,14 @@ const SAFE_RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: numb
 ];
 
 export function SettingsView() {
-  const { rules, beginner, set } = useStore();
+  const { rules, beginner, set, optionsLot, setOptionsLot } = useStore();
   const [rDraft, setRDraft] = useState<Rules | null>(rules);
   const [errors, setErrors] = useState<string[]>([]);
   const [resetAmt, setResetAmt] = useState<number>(10000);
   const [resetting, setResetting] = useState(false);
+  const [optResetAmt, setOptResetAmt] = useState<number>(10000);
+  const [optBotId, setOptBotId] = useState<"bot_4h" | "bot_1d" | "both">("both");
+  const [optResetting, setOptResetting] = useState(false);
 
   // LLM Config state
   const [provider, setProvider] = useState("mock");
@@ -68,10 +71,27 @@ export function SettingsView() {
       const res = await post<{ ok: boolean; balance: number }>("/api/paper/reset", { starting_balance: resetAmt });
       if (res.ok) {
         useStore.getState().set({ positions: [], equity: [{ time: Math.floor(Date.now() / 1000), equity: res.balance }] });
-        useStore.getState().pushToast({ level: "success", title: "Paper Account Reset", message: `Balance reset to $${res.balance.toLocaleString()}` });
+        useStore.getState().pushToast({ level: "success", title: "Futures Paper Balance Set", message: `Balance set to $${res.balance.toLocaleString()}` });
       }
     } finally {
       setResetting(false);
+    }
+  };
+
+  const resetOptionsPaper = async () => {
+    setOptResetting(true);
+    try {
+      const targets = optBotId === "both" ? ["bot_4h", "bot_1d"] : [optBotId];
+      await Promise.all(
+        targets.map((bid) => post<{ ok: boolean; capital: number }>("/api/options/reset", { starting_balance: optResetAmt, bot_id: bid })),
+      );
+      useStore.getState().pushToast({
+        level: "success",
+        title: "Options Paper Balance Set",
+        message: `${optBotId === "both" ? "Both Option Bots" : optBotId} set to $${optResetAmt.toLocaleString()}`,
+      });
+    } finally {
+      setOptResetting(false);
     }
   };
 
@@ -202,6 +222,105 @@ export function SettingsView() {
         </div>
       </Glass>
 
+      {/* Futures & Options Lot Size Selector */}
+      <Glass className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-white">Futures &amp; Options Lot Size</h2>
+            <p className="text-[11.5px] text-slate-400">
+              Set fixed lot size for Binance Futures (<code className="text-cyan-300">BTCUSDT / PAXGUSDT</code>) and BTC Options Desk.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Futures Lot Size */}
+          <div className="rounded-xl border border-white/[0.08] bg-black/25 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-cyan-200">Futures Lot Size (0 = Auto Risk%)</span>
+              <span className="num font-mono text-xs text-white">
+                {rDraft ? ((rDraft.fixed_lot_size ?? 0) > 0 ? `${rDraft.fixed_lot_size} lots` : "Auto Risk%") : "…"}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[0, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0].map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => rDraft && setRDraft({ ...rDraft, fixed_lot_size: v })}
+                  className={`rounded-lg border px-2 py-1 font-mono text-[11px] ${
+                    rDraft?.fixed_lot_size === v
+                      ? "border-cyan-400/50 bg-cyan-500/20 text-cyan-200"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {v === 0 ? "Auto" : v}
+                </button>
+              ))}
+            </div>
+            {rDraft && (
+              <div className="mt-2.5 flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  className="input w-28 py-1 text-xs"
+                  value={rDraft.fixed_lot_size}
+                  onChange={(e) => setRDraft({ ...rDraft, fixed_lot_size: Math.max(0, Number(e.target.value)) })}
+                />
+                <button type="button" onClick={saveRules} className="btn-primary px-3 py-1.5 text-xs">
+                  Apply Futures Lot
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Options Lot Size */}
+          <div className="rounded-xl border border-white/[0.08] bg-black/25 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-violet-200">BTC Options Lot Size (BTC)</span>
+              <span className="num font-mono text-xs text-white">{optionsLot} BTC</span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[0.05, 0.1, 0.25, 0.5, 1.0].map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => {
+                    setOptionsLot(v);
+                    void post("/api/auto-trading", { options_lot: v });
+                    useStore.getState().pushToast({ level: "success", title: "Options Lot Updated", message: `Default Options lot size set to ${v} BTC` });
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] ${
+                    optionsLot === v
+                      ? "border-violet-400/50 bg-violet-500/20 text-violet-200"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {v} BTC
+                </button>
+              ))}
+            </div>
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="number"
+                min={0.01}
+                max={2.0}
+                step={0.01}
+                className="input w-28 py-1 text-xs"
+                value={optionsLot}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setOptionsLot(v);
+                  void post("/api/auto-trading", { options_lot: v });
+                }}
+              />
+              <span className="text-[11px] text-slate-400">Synced with Option Desk</span>
+            </div>
+          </div>
+        </div>
+      </Glass>
+
       {/* Safe AEGIS Risk Guardrails */}
       <Glass className="p-4">
         <div className="flex items-center justify-between">
@@ -245,43 +364,98 @@ export function SettingsView() {
         </div>
       </Glass>
 
-      {/* Paper Account Balance Reset */}
+      {/* Paper Account Balance Set / Edit (Futures & Options) */}
       <Glass className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-white">Paper Account Balance Reset</h2>
+            <h2 className="text-sm font-semibold text-white">Paper Amount Set &amp; Edit (Futures &amp; Options)</h2>
             <p className="text-[11.5px] text-slate-400">
-              Reset paper equity, clear open/closed paper trades, and start fresh with custom capital.
+              Set custom starting paper capital for Futures Desk and BTC Options Bots.
             </p>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {[1000, 5000, 10000, 25000].map((amt) => (
-            <button
-              key={amt}
-              type="button"
-              onClick={() => setResetAmt(amt)}
-              className={`rounded-lg border px-2.5 py-1 text-xs font-mono ${resetAmt === amt ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200" : "border-white/10 bg-white/5 text-slate-300"}`}
-            >
-              ${amt.toLocaleString()}
-            </button>
-          ))}
-          <input
-            type="number"
-            min={100}
-            step={500}
-            className="input w-32 py-1.5 text-xs"
-            value={resetAmt}
-            onChange={(e) => setResetAmt(Number(e.target.value))}
-          />
-          <button
-            type="button"
-            disabled={resetting}
-            onClick={resetPaper}
-            className="btn-danger px-4 py-1.5 text-xs"
-          >
-            {resetting ? "Resetting..." : "Reset Paper Balance"}
-          </button>
+
+        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Futures Paper Capital */}
+          <div className="rounded-xl border border-white/[0.08] bg-black/25 p-3">
+            <div className="text-xs font-semibold text-cyan-200">Futures Paper Capital ($)</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[1000, 5000, 10000, 25000, 50000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setResetAmt(amt)}
+                  className={`rounded-lg border px-2 py-1 text-[11px] font-mono ${resetAmt === amt ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200" : "border-white/10 bg-white/5 text-slate-300"}`}
+                >
+                  ${amt.toLocaleString()}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={100}
+                step={500}
+                className="input w-32 py-1.5 text-xs"
+                value={resetAmt}
+                onChange={(e) => setResetAmt(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={resetPaper}
+                className="btn-danger px-3.5 py-1.5 text-xs"
+              >
+                {resetting ? "Setting..." : "Set Futures Amount"}
+              </button>
+            </div>
+          </div>
+
+          {/* Options Paper Capital */}
+          <div className="rounded-xl border border-white/[0.08] bg-black/25 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-violet-200">BTC Options Paper Capital ($)</span>
+              <select
+                className="input w-auto py-0.5 text-[11px]"
+                value={optBotId}
+                onChange={(e) => setOptBotId(e.target.value as "bot_4h" | "bot_1d" | "both")}
+              >
+                <option value="both">Both Bots (4H + 1D)</option>
+                <option value="bot_4h">Bot 1: 4H_Base</option>
+                <option value="bot_1d">Bot 2: 1D_Pure</option>
+              </select>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[1000, 5000, 10000, 25000, 50000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setOptResetAmt(amt)}
+                  className={`rounded-lg border px-2 py-1 text-[11px] font-mono ${optResetAmt === amt ? "border-violet-400/50 bg-violet-500/15 text-violet-200" : "border-white/10 bg-white/5 text-slate-300"}`}
+                >
+                  ${amt.toLocaleString()}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={100}
+                step={500}
+                className="input w-32 py-1.5 text-xs"
+                value={optResetAmt}
+                onChange={(e) => setOptResetAmt(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                disabled={optResetting}
+                onClick={resetOptionsPaper}
+                className="btn-danger px-3.5 py-1.5 text-xs"
+              >
+                {optResetting ? "Setting..." : "Set Options Amount"}
+              </button>
+            </div>
+          </div>
         </div>
       </Glass>
     </div>

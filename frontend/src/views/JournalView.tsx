@@ -14,6 +14,8 @@ const TONE: Record<string, string> = {
 };
 
 export function JournalView() {
+  const [section, setSection] = useState<"futures" | "option">("futures");
+  const [optStates, setOptStates] = useState<Record<string, any>>({});
   const [rows, setRows] = useState<JournalRow[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -23,6 +25,19 @@ export function JournalView() {
   const [reviewing, setReviewing] = useState(false);
   const beginner = useStore((s) => s.beginner);
   const cycles = useStore((s) => s.lastCycle);
+
+  useEffect(() => {
+    if (section !== "option") return;
+    const loadOpt = () => {
+      Promise.all([
+        api<any>("/api/options/state?bot_id=bot_4h"),
+        api<any>("/api/options/state?bot_id=bot_1d"),
+      ]).then(([s4, s1d]) => setOptStates({ bot_4h: s4, bot_1d: s1d })).catch(() => undefined);
+    };
+    loadOpt();
+    const t = window.setInterval(loadOpt, 2500);
+    return () => window.clearInterval(t);
+  }, [section]);
 
   useEffect(() => {
     const q = filter === "all" ? "" : `&outcome=${filter}`;
@@ -41,7 +56,85 @@ export function JournalView() {
   };
 
   return (
-    <div className="grid h-full gap-3 overflow-hidden xl:grid-cols-[1.6fr_1fr]">
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
+      {/* Section Switcher: Futures/Spot vs Option */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/80 p-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setSection("futures")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              section === "futures" ? "border border-cyan-400/50 bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Futures / Spot Journal
+          </button>
+          <button
+            onClick={() => setSection("option")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              section === "option" ? "border border-violet-400/50 bg-violet-500/20 text-violet-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Option Journal
+          </button>
+        </div>
+        <span className="hidden text-[11px] text-slate-400 sm:inline">
+          {section === "futures" ? "SQLite Decision Trace & Futures Trades" : "BTC Options Journal (4H_Base & 1D_Pure)"}
+        </span>
+      </div>
+
+      {section === "option" ? (
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto xl:grid-cols-2">
+          {(["bot_4h", "bot_1d"] as const).map((bid) => {
+            const st = optStates[bid];
+            const acc = st?.account;
+            const openPos = st?.open_pos;
+            const closed = (st?.closed ?? []) as any[];
+            const title = bid === "bot_4h" ? "Bot 1: 4H_Base Options Journal" : "Bot 2: 1D_Pure Options Journal";
+            return (
+              <Glass key={bid} className="flex flex-col gap-3 p-4" title={title} right={
+                acc ? (
+                  <span className={`num font-mono text-xs font-semibold ${acc.realized_pnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    Eq {usd(acc.equity)} · {acc.realized_pnl >= 0 ? "+" : ""}{usd(acc.realized_pnl)}
+                  </span>
+                ) : null
+              }>
+                {openPos && (
+                  <div className="rounded-xl border border-cyan-400/35 bg-cyan-500/10 p-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-cyan-200">OPEN · {openPos.label} ({openPos.qty} BTC)</span>
+                      <span className={`num font-mono font-bold ${openPos.unrealized_pnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                        {openPos.unrealized_pnl >= 0 ? "+" : ""}{usd(openPos.unrealized_pnl)}
+                      </span>
+                    </div>
+                    <div className="num mt-0.5 font-mono text-[11px] text-slate-300">{openPos.action} · DTE {openPos.dte_left}d</div>
+                  </div>
+                )}
+                {!closed.length ? (
+                  <div className="py-6 text-center text-xs text-slate-500">No closed option trades yet for this bot.</div>
+                ) : (
+                  <div className="flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1 text-xs">
+                    {closed.map((t) => (
+                      <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-black/25 px-3 py-2">
+                        <div>
+                          <div className="font-semibold text-white">{t.label} ({t.qty} BTC)</div>
+                          <div className="num font-mono text-[10.5px] text-slate-400">{t.action} · {t.reason ?? "Closed"}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className={`num font-mono font-semibold ${t.pnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                            {t.pnl >= 0 ? "+" : ""}{usd(t.pnl)}
+                          </div>
+                          {t.closed_at && <div className="num text-[10px] text-slate-500">{dateTime(t.closed_at)}</div>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Glass>
+            );
+          })}
+        </div>
+      ) : (
+    <div className="grid min-h-0 flex-1 gap-3 overflow-hidden xl:grid-cols-[1.6fr_1fr]">
       <Glass className="flex min-h-0 flex-col p-4" title="Decision timeline" right={
         <div className="flex gap-1">
           {["all", "taken", "vetoed", "skipped"].map((f) => (
@@ -120,6 +213,8 @@ export function JournalView() {
           </div>
         </Glass>
       </div>
+    </div>
+      )}
     </div>
   );
 }

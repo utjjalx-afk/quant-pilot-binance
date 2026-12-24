@@ -71,10 +71,16 @@ class Services:
             llm_api_key=saved_llm.get("api_key") or settings.llm_api_key,
             llm_model=saved_llm.get("model") or settings.llm_model,
         )
-        self.agents = [ScoutAgent(), CartographerAgent(), HunterAgent(), self.analyst, GuardianAgent(),
-                       ExecutionerAgent(), ChroniclerAgent()]
+        self.agents = [ScoutAgent(), HunterAgent(), GuardianAgent(), ExecutionerAgent()]
         self.trades_taken = 0
         self.last_prices: dict[str, float] = {}
+        auto_cfg = self.db.kv_get("auto_trading", None) or {}
+        self.auto_futures: bool = bool(auto_cfg.get("futures", True))
+        self.auto_options: bool = bool(auto_cfg.get("options", True))
+        self.auto_options_lot: float = float(auto_cfg.get("options_lot", 0.10))
+        self._last_opt_tick: float = 0.0
+        from .options_engine import OptionsEngine
+        self.options = OptionsEngine(self.db, self.binance)
         from .quant_strategies import STRATEGY_CATALOG
         saved_strats = self.db.kv_get("enabled_strategies", None)
         self.enabled_strategies: set[str] = set(saved_strats) if isinstance(saved_strats, list) else {s["id"] for s in STRATEGY_CATALOG}
@@ -191,7 +197,7 @@ class Orchestrator:
         svc = self.svc
         svc.state.data_source = "binance"
         svc.state.execution = "paper"
-        svc.state.banner = "Binance Public API · Paper Trading Only (BTCUSDT & PAXGUSDT · QuantDesk Winners)"
+        svc.state.banner = "Binance Futures Public API · Paper Trading Only (BTCUSDT & PAXGUSDT · QuantDesk Winners)"
         self._reset_day(force=True)
         self._tasks = [asyncio.create_task(self._cycle_loop(), name="cycle")]
         log.info("Orchestrator started (data=%s exec=%s analyst=%s)", svc.state.data_source, svc.state.execution, svc.analyst.mode)
@@ -223,19 +229,34 @@ class Orchestrator:
 
     # ---------------------------------------------------------------- pipeline
     def run_pipeline(self, instrument: str, pace: float = 0.0) -> CycleContext:
-        """Run all seven agents in order for one instrument (blocking; call from a worker thread)."""
+        """Run the 4-engine pipeline (Scout -> Hunter -> Guardian -> Executioner + DB Journal) for one instrument."""
         svc = self.svc
         ctx = CycleContext(instrument=instrument, cycle_id=uuid.uuid4().hex[:8], services=svc)
         svc.hub.emit("cycle_start", {"instrument": instrument, "cycle_id": ctx.cycle_id})
         for agent in svc.agents:
-            if ctx.halted and agent.name != "Chronicler":
-                continue
-            if agent.name == "Chronicler" and ctx.setup is None:
+            if ctx.halted:
+                break
+            if agent.name == "Executioner" and not getattr(svc, "auto_futures", True):
+                res = AgentResult(
+                    agent=agent.name, status=AgentStatus.SKIP,
+                    summary="Futures Auto-Trading is OFF (signal logged only).",
+                )
+                ctx.trace.append(res)
+                svc.hub.emit("agent", {"instrument": instrument, "cycle_id": ctx.cycle_id, **res.model_dump()})
                 break
             res = agent.run(ctx)
             svc.hub.emit("agent", {"instrument": instrument, "cycle_id": ctx.cycle_id, **res.model_dump()})
-            if pace and ctx.setup is not None and agent.name != "Chronicler":
+            if pace and ctx.setup is not None:
                 time.sleep(pace)
+        if ctx.setup is not None:
+            outcome = ctx.outcome if ctx.outcome != "none" else "skipped"
+            trace = [r.model_dump() for r in ctx.trace]
+            journal_summary = next(
+                (r.summary for r in reversed(ctx.trace) if r.status in (AgentStatus.VETO, AgentStatus.ERROR)), None
+            )
+            if outcome == "taken":
+                journal_summary = next((r.summary for r in ctx.trace if r.agent == "Executioner"), "Trade taken")
+            svc.db.log_decision(ctx.instrument, ctx.setup.signal_id, outcome, journal_summary or outcome, trace)
         summary = {
             "instrument": instrument, "cycle_id": ctx.cycle_id, "outcome": ctx.outcome, "ts": time.time(),
             "setup": ctx.setup.model_dump() if ctx.setup else None,
@@ -298,7 +319,7 @@ class Orchestrator:
                     await asyncio.sleep(0.9 if scenario else svc.settings.demo_cycle_seconds)
                 elif svc.state.data_source == "binance":
                     await self._binance_cycle()
-                    await asyncio.sleep(10.0)
+                    await asyncio.sleep(2.5)
                 else:
                     await self._mt5_cycle()
                     await asyncio.sleep(2.0)
@@ -314,7 +335,7 @@ class Orchestrator:
         live_candles: dict[str, dict] = {}
         closed_new: list[str] = []
         for inst in INSTRUMENTS:
-            bars = await asyncio.to_thread(svc.binance.klines, inst, "5m", 3, 8.0)
+            bars = await asyncio.to_thread(svc.binance.klines, inst, "5m", 3, 1.5)
             if len(bars) < 2:
                 continue
             closed_bar = bars[-2]
@@ -340,6 +361,16 @@ class Orchestrator:
             for inst in closed_new:
                 await asyncio.to_thread(self.run_pipeline, inst, 0.0)
             svc.state.cycles += 1
+        # Options Auto-Trading tick (every ~15s)
+        now_t = time.time()
+        if now_t - svc._last_opt_tick >= 15.0:
+            svc._last_opt_tick = now_t
+            opt_evs = await asyncio.to_thread(svc.options.auto_tick, svc.auto_options_lot, svc.auto_options)
+            for ev in opt_evs:
+                if ev["event"] == "opened":
+                    svc.toast("info", f"Options Auto ({ev['bot_id']})", ev["action"])
+                elif ev["event"] == "closed":
+                    svc.toast("success" if ev["pnl"] >= 0 else "warning", f"Options {ev['reason']}", f"{ev['bot_id']} P&L: ${ev['pnl']:+.2f}")
 
     async def _mt5_cycle(self) -> None:
         svc = self.svc

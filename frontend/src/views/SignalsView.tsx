@@ -245,35 +245,158 @@ function Mt5PositionsPanel() {
   );
 }
 
+function OptionSignalPanel() {
+  const qty = useStore((s) => s.optionsLot);
+  const [states, setStates] = useState<Record<string, any>>({});
+  const [busy, setBusy] = useState<string>("");
+
+  const loadAll = async () => {
+    try {
+      const [s4, s1d] = await Promise.all([
+        api<any>("/api/options/state?bot_id=bot_4h"),
+        api<any>("/api/options/state?bot_id=bot_1d"),
+      ]);
+      setStates({ bot_4h: s4, bot_1d: s1d });
+    } catch {
+      // handled by api()
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+    const t = window.setInterval(loadAll, 2500);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const execOpt = async (botId: string) => {
+    setBusy(botId);
+    try {
+      await post("/api/options/execute", { qty, bot_id: botId });
+      await loadAll();
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const closeOpt = async (botId: string) => {
+    setBusy(botId);
+    try {
+      await post("/api/options/close", { bot_id: botId });
+      await loadAll();
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-2">
+      {(["bot_4h", "bot_1d"] as const).map((bid) => {
+        const st = states[bid];
+        const m = st?.market;
+        const play = m?.play;
+        const open = st?.open_pos;
+        const title = bid === "bot_4h" ? "Bot 1: 4H_Base (Plan B v2 + Session)" : "Bot 2: 1D_Pure (00:00 UTC Close-Only)";
+        return (
+          <Glass key={bid} className="flex flex-col gap-3 p-3 sm:p-4" title={title} right={
+            <span className="font-mono text-[11px] text-violet-200">
+              {m?.spot ? `$${m.spot.toLocaleString()} · IV ${(m.iv * 100).toFixed(1)}%` : "Loading…"}
+            </span>
+          }>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span>Mausam ({m?.tf?.toUpperCase() ?? "—"}): <b className="text-white">{m?.regime?.regime ?? "—"}</b> (ADX {m?.regime?.adx ?? "—"})</span>
+              <span className="num">
+                Eq: <b className="text-white">{st?.account ? usd(st.account.equity) : "—"}</b> · Lot: <b className="text-cyan-200">{qty} BTC</b>
+              </span>
+            </div>
+
+            {open ? (
+              <div className="rounded-xl border border-cyan-400/35 bg-cyan-500/10 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-cyan-200">OPEN · {open.label} ({open.qty} BTC)</div>
+                    <div className="num mt-0.5 font-mono text-[11px] text-slate-200">{open.action} · DTE {open.dte_left}d</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className={`num font-mono text-sm font-bold ${open.unrealized_pnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                      {open.unrealized_pnl >= 0 ? "+" : ""}{usd(open.unrealized_pnl)}
+                    </div>
+                    <button onClick={() => void closeOpt(bid)} disabled={busy === bid} className="btn-danger px-2.5 py-1 text-xs">
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : play ? (
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/[0.06] p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-emerald-200">{play.label}</div>
+                    <div className="num mt-0.5 font-mono text-white">{play.action}</div>
+                  </div>
+                  <button
+                    onClick={() => void execOpt(bid)}
+                    disabled={busy === bid}
+                    className="rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                  >
+                    {busy === bid ? "Executing..." : `Execute (${qty} BTC)`}
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-3 font-mono text-[11px] text-slate-300">
+                  <span>Credit: <b className="text-emerald-300">${(play.credit_per_btc * qty).toFixed(2)}</b></span>
+                  <span>Max Risk: <b className="text-rose-300">${(play.max_loss_per_btc * qty).toFixed(2)}</b></span>
+                  <span>TP {play.tp_rule} · SL {play.sl_rule}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-white/[0.08] bg-black/30 p-3 text-xs text-slate-400">
+                Status: <b className="text-amber-300">WAIT</b> — No active Options signal on {m?.tf?.toUpperCase() ?? "—"} right now.
+              </div>
+            )}
+          </Glass>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SignalsView() {
-  const [tab, setTab] = useState<"paper" | "mt5">("paper");
+  const [tab, setTab] = useState<"paper" | "mt5" | "option">("paper");
   const paperCount = useStore((s) => s.positions).filter(isPaper).length;
   const mt5Count = useStore((s) => s.mt5Positions).length;
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto pb-2">
-      {/* 2-Version Switcher: Paper vs MT5 */}
+      {/* 3-Version Switcher: Paper vs MT5 vs Option */}
       <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/80 p-2">
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setTab("paper")}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-              tab === "paper" ? "border border-emerald-400/50 bg-emerald-500/20 text-emerald-200" : "text-slate-400 hover:text-white"
-            }`}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "paper" ? "border border-emerald-400/50 bg-emerald-500/20 text-emerald-200" : "text-slate-400 hover:text-white"
+              }`}
           >
             Paper (Binance) {paperCount > 0 ? `(${paperCount})` : ""}
           </button>
           <button
             onClick={() => setTab("mt5")}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-              tab === "mt5" ? "border border-cyan-400/50 bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
-            }`}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "mt5" ? "border border-cyan-400/50 bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+              }`}
           >
             MT5 {mt5Count > 0 ? `(${mt5Count})` : ""}
           </button>
+          <button
+            onClick={() => setTab("option")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "option" ? "border border-violet-400/50 bg-violet-500/20 text-violet-200" : "text-slate-400 hover:text-white"
+              }`}
+          >
+            Option (BTC)
+          </button>
         </div>
         <span className="hidden text-[11px] text-slate-400 sm:inline">
-          {tab === "paper" ? "Live Binance Paper Trading & P&L" : "MetaTrader 5 Positions, Deals & Execution Log"}
+          {tab === "paper"
+            ? "Live Binance Paper Trading & P&L"
+            : tab === "mt5"
+              ? "MetaTrader 5 Positions, Deals & Execution Log"
+              : "Live BTC Options Signals (4H_Base & 1D_Pure · Delta IV)"}
         </span>
       </div>
 
@@ -286,13 +409,15 @@ export function SignalsView() {
             <PaperSignalFeed />
           </div>
         </div>
-      ) : (
+      ) : tab === "mt5" ? (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-2">
           <Mt5PositionsPanel />
           <div className="min-h-0">
             <Mt5ExecutionLog />
           </div>
         </div>
+      ) : (
+        <OptionSignalPanel />
       )}
     </div>
   );

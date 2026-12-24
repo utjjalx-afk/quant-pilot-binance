@@ -3,6 +3,7 @@ import { createChart, LineStyle, type IChartApi, type IPriceLine, type ISeriesAp
 import { useStore } from "../store/useStore";
 import { api } from "../lib/api";
 import { Glass } from "../components/Glass";
+import { IvSuitePanel } from "../components/IvSuitePanel";
 import { OptionPayoffChart, type OptionLeg } from "../components/OptionPayoffChart";
 import type { Candle, Instrument, PaperPosition } from "../lib/types";
 import { px, usd } from "../lib/format";
@@ -76,7 +77,7 @@ export function ChartView() {
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const wsCandles = useStore((s) => s.candles[s.instrument]);
 
-  const [chartMode, setChartMode] = useState<"futures" | "option">("futures");
+  const [chartMode, setChartMode] = useState<"futures" | "option" | "iv_suite">("futures");
   const [optBotId, setOptBotId] = useState<"bot_4h" | "bot_1d">("bot_4h");
   const [optState, setOptState] = useState<any>(null);
   const [tf, setTf] = useState<TF>("15m");
@@ -117,9 +118,9 @@ export function ChartView() {
     };
   }, [chartMode]);
 
-  // Poll Option Payoff state when in Option Payoff mode
+  // Poll Option Payoff / IV Suite state when in Option or IV Suite mode
   useEffect(() => {
-    if (chartMode !== "option") return;
+    if (chartMode === "futures") return;
     let active = true;
     const loadOpt = async () => {
       try {
@@ -319,6 +320,14 @@ export function ChartView() {
           >
             Option Payoff Chart
           </button>
+          <button
+            onClick={() => setChartMode("iv_suite")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              chartMode === "iv_suite" ? "border border-violet-400/50 bg-violet-500/20 text-violet-200" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            IV Suite (Delta)
+          </button>
         </div>
         {chartMode === "option" && (
           <div className="flex items-center gap-1.5">
@@ -337,7 +346,28 @@ export function ChartView() {
         )}
       </div>
 
-      {chartMode === "option" ? (
+      {chartMode === "iv_suite" ? (
+        (() => {
+          const m = optState?.market;
+          const suite = m?.iv_info?.iv_suite;
+          if (!m?.spot || !suite) {
+            return (
+              <Glass className="p-6 text-center text-xs text-slate-400" glow="none">
+                Loading live Delta Exchange IV Suite...
+              </Glass>
+            );
+          }
+          return (
+            <IvSuitePanel
+              spot={m.spot}
+              expiry={m.iv_info.expiry}
+              dte={m.iv_info.dte}
+              contractsScanned={m.iv_info.contracts_scanned}
+              suite={suite}
+            />
+          );
+        })()
+      ) : chartMode === "option" ? (
         (() => {
           const m = optState?.market;
           const openPos = optState?.open_pos;

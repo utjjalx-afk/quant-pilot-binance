@@ -152,12 +152,65 @@ class OptionsEngine:
                     items.sort(key=lambda x: x[0])
                     atm_ivs = [x[1] for x in items[:8]]
                     med_iv = float(np.median(atm_ivs))
+
+                    # Build IV Smile (for selected ~7DTE expiry)
+                    smile_map: dict[float, dict[str, float]] = {}
+                    for _, iv_v, sym_v in items:
+                        sp = sym_v.split("-")
+                        if len(sp) < 3:
+                            continue
+                        try:
+                            k_val = float(sp[2])
+                        except ValueError:
+                            continue
+                        if spot * 0.80 <= k_val <= spot * 1.20:
+                            entry_s = smile_map.setdefault(k_val, {"strike": k_val})
+                            if sp[0] == "C":
+                                entry_s["call_iv"] = round(iv_v * 100.0, 2)
+                            elif sp[0] == "P":
+                                entry_s["put_iv"] = round(iv_v * 100.0, 2)
+                    smile = [smile_map[k] for k in sorted(smile_map.keys())]
+
+                    # Build IV Term Structure across expiries <= 70 DTE
+                    term_structure = []
+                    for e_str, e_items in by_exp.items():
+                        if len(e_items) < 4:
+                            continue
+                        try:
+                            dd, mm, yy = int(e_str[0:2]), int(e_str[2:4]), 2000 + int(e_str[4:6])
+                            e_dt = pd.Timestamp(year=yy, month=mm, day=dd, hour=12)
+                            e_dte = (e_dt.timestamp() - now_ts) / 86400.0
+                        except Exception:
+                            continue
+                        if 0.3 <= e_dte <= 70.0:
+                            e_sorted = sorted(e_items, key=lambda x: x[0])
+                            e_iv = float(np.median([x[1] for x in e_sorted[:6]]))
+                            term_structure.append({"exp": e_str, "dte": round(e_dte, 1), "iv": round(e_iv * 100.0, 2)})
+                    term_structure.sort(key=lambda x: x["dte"])
+
+                    sigma_7d = med_iv * math.sqrt(7.0 / 365.0)
+                    expected_move = {
+                        "dte": 7,
+                        "atm_iv": round(med_iv * 100.0, 2),
+                        "move_pct": round(sigma_7d * 100.0, 2),
+                        "move_usd": round(spot * sigma_7d, 0),
+                        "sd1_lo": round(spot * (1.0 - sigma_7d), 0),
+                        "sd1_hi": round(spot * (1.0 + sigma_7d), 0),
+                        "sd2_lo": round(spot * (1.0 - 2.0 * sigma_7d), 0),
+                        "sd2_hi": round(spot * (1.0 + 2.0 * sigma_7d), 0),
+                    }
+
                     info = {
                         "iv": round(med_iv, 4),
                         "source": "delta_exchange_india",
                         "expiry": exp_str,
                         "dte": round(dte, 1),
                         "contracts_scanned": len(rows),
+                        "iv_suite": {
+                            "smile": smile,
+                            "term_structure": term_structure,
+                            "expected_move": expected_move,
+                        },
                     }
                     self._iv_cache = (now, info)
                     return info

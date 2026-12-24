@@ -575,6 +575,8 @@ async def ws(websocket: WebSocket) -> None:
 
 
 # ============================================================ production static frontend
+from pathlib import Path
+
 _DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if _DIST_DIR.is_dir():
     from fastapi.responses import FileResponse

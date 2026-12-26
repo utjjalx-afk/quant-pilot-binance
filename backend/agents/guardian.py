@@ -29,9 +29,12 @@ class GuardianAgent(Agent):
                         summary=f"VETO (LLM Analyst): {ares.summary}", data={"analyst": ares.data},
                     )
             else:
-                ctx.decision = mock_decision(setup, (svc.params.min_ext_pips + svc.params.max_ext_pips) / 2
-                                             if setup.extension_unit == "pips"
-                                             else (svc.params.min_ext_pct + svc.params.max_ext_pct) / 2)
+                mid_ext = (
+                    (svc.params.xau_min_depth_pips + svc.params.xau_max_depth_pips) / 2
+                    if setup.extension_unit == "pips"
+                    else (svc.params.btc_min_depth_pct + svc.params.btc_max_depth_pct) / 2
+                )
+                ctx.decision = mock_decision(setup, mid_ext)
         decision = ctx.decision
         plan = decision.trade_plan
         hour = datetime.fromtimestamp(setup.confirm_time, tz=timezone.utc).hour

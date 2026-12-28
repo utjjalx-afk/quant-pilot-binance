@@ -502,14 +502,20 @@ class OptionsEngine:
                 sl_limit = -credit * sl_map.get(strat, 1.50)
                 unr = float(marked["unrealized_pnl"])
                 peak_pnl = max(float(open_pos.get("peak_pnl") or unr), unr)
-                be_locked = bool(open_pos.get("be_locked") or (credit > 0 and peak_pnl >= credit * 0.40))
-                if peak_pnl != open_pos.get("peak_pnl") or be_locked != open_pos.get("be_locked"):
+                profit_locked = bool(open_pos.get("be_locked") or (credit > 0 and peak_pnl >= credit * 0.35))
+                effective_sl = max(0.0, round(peak_pnl * 0.60, 2)) if profit_locked else sl_limit
+                if (
+                    round(peak_pnl, 2) != open_pos.get("peak_pnl")
+                    or profit_locked != open_pos.get("be_locked")
+                    or (profit_locked and effective_sl != open_pos.get("profit_lock_usd"))
+                ):
                     open_pos["peak_pnl"] = round(peak_pnl, 2)
-                    open_pos["be_locked"] = be_locked
+                    open_pos["be_locked"] = profit_locked
+                    if profit_locked:
+                        open_pos["profit_lock_usd"] = effective_sl
                     j["open_pos"] = open_pos
                     self._save_journal(j, bid)
 
-                effective_sl = 0.0 if be_locked else sl_limit
                 regime_now = str((sig.get("regime") or {}).get("regime") or "")
                 regime_flip = (
                     (strat == "3_Bear_Call_Downtrend_Pro" and regime_now == "UPTREND")
@@ -522,7 +528,7 @@ class OptionsEngine:
                 elif regime_flip:
                     reason = "Regime Flip Exit"
                 elif unr <= effective_sl and credit > 0:
-                    reason = "Breakeven Lock Exit" if be_locked else "Auto SL"
+                    reason = "Trailing Profit Lock Exit" if profit_locked else "Auto SL"
                 elif float(marked["dte_left"]) <= 0.05:
                     reason = "Auto Expiry"
                 if reason:

@@ -98,7 +98,29 @@ export function ChartView() {
       layout: { background: { color: "transparent" }, textColor: "#94a3b8", fontFamily: "JetBrains Mono", fontSize: 11 },
       grid: { vertLines: { color: "rgba(255,255,255,.04)" }, horzLines: { color: "rgba(255,255,255,.04)" } },
       rightPriceScale: { borderColor: "rgba(255,255,255,.1)" },
-      timeScale: { borderColor: "rgba(255,255,255,.1)", timeVisible: true, secondsVisible: false },
+      localization: {
+        timeFormatter: (t: number) =>
+          new Date(t * 1000).toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            day: "2-digit",
+            month: "short",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }) + " IST",
+      },
+      timeScale: {
+        borderColor: "rgba(255,255,255,.1)",
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (t: number) =>
+          new Date(t * 1000).toLocaleTimeString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+      },
       crosshair: { vertLine: { color: "rgba(34,211,238,.45)" }, horzLine: { color: "rgba(34,211,238,.45)" } },
     });
     series.current = c.addCandlestickSeries({
@@ -150,7 +172,7 @@ export function ChartView() {
         if (!active) return;
         if (cRes.ok && Array.isArray(cRes.candles)) {
           setTfCandles(cRes.candles);
-          setLastUpdated(new Date().toLocaleTimeString());
+          setLastUpdated(new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }) + " IST");
         }
         if (Array.isArray(jRes.trades)) {
           setClosedTrades(jRes.trades.filter((t) => t.instrument === instrument));
@@ -184,7 +206,7 @@ export function ChartView() {
         high: Math.max(last.high, latestTick.close),
         low: Math.min(last.low, latestTick.close),
       };
-      setLastUpdated(new Date().toLocaleTimeString());
+      setLastUpdated(new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }) + " IST");
       return [...prev.slice(0, -1), updated];
     });
   }, [wsCandles]);

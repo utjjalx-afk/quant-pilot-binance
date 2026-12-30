@@ -90,7 +90,7 @@ function AgentPanel({ name }: { name: AgentName }) {
             {live.history.slice(0, beginner ? 6 : 14).map((r, i) => (
               <li key={`${r.timestamp}-${i}`} className="flex items-center gap-2 text-[11.5px]">
                 <span className={`h-1.5 w-1.5 flex-none rounded-full ${r.status === "ok" ? "bg-profit" : r.status === "veto" ? "bg-loss" : r.status === "error" ? "bg-warn" : "bg-slate-600"}`} />
-                <span className="num w-14 flex-none text-slate-500">{new Date(r.timestamp * 1000).toLocaleTimeString("en-GB")}</span>
+                <span className="num w-14 flex-none text-slate-500">{new Date(r.timestamp * 1000).toLocaleTimeString("en-IN", { hour12: false, timeZone: "Asia/Kolkata" })}</span>
                 <span className="truncate text-slate-300">{r.instrument} · {r.summary}</span>
               </li>
             ))}

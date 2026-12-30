@@ -1,10 +1,9 @@
-"""Hunter: rule-based sweep + displacement detection with exact trade numbers."""
+"""Hunter: regime-routed 4H/1D Quant strategy selector."""
 from __future__ import annotations
 
 from ..core.models import AgentResult, AgentStatus
 from ..core.quant_strategies import detect_quant_strategies
 from ..core.regime_engine import detect_regime
-from ..core.strategy import detect_latest, map_liquidity
 from .base import Agent, CycleContext
 
 
@@ -17,13 +16,6 @@ class HunterAgent(Agent):
         regime_name = reg["regime"]
         enabled = getattr(ctx.services, "enabled_strategies", None)
         setups = detect_quant_strategies(ctx.frames, ctx.instrument, enabled=enabled, regime=regime_name)
-        if not setups:
-            # Lazy Cartographer fallback: only compute liquidity pools when Quant strategies yield no setup
-            if not ctx.levels:
-                df5 = ctx.frames["5M"]
-                hist = df5.iloc[-864:-(ctx.services.params.confirm_candles + 1)]
-                ctx.levels = map_liquidity(hist, ctx.instrument, ctx.services.params)
-            setups = detect_latest(ctx.frames["5M"], ctx.instrument, ctx.levels, ctx.services.params)
         ctx.setups = setups
         if not setups:
             ctx.halted = True

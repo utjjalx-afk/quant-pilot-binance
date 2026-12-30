@@ -196,6 +196,22 @@ STRATEGY_CATALOG = [
         "oos_2026_pct": "Sideways Specialist",
         "rules": "Sideways Only (ADX < 20): BB(20, 2.0) mean-reversion + EMA50 filter | SL: 2.0x ATR | TP1: 2.1R",
     },
+    {
+        "id": "WAVERIDER_4H",
+        "name": "WaveRider 4H Mausam (BB+RSI+1D HTF)",
+        "regimes": ["UPTREND", "DOWNTREND"],
+        "instruments": ["BTCUSD", "XAUUSD"],
+        "binance_symbols": ["BTCUSDT", "PAXGUSDT"],
+        "timeframe": "4H",
+        "verdict": "PASS_ELITE",
+        "net_pct": "+19.7% / +20.7% (MT5)",
+        "dsr_pct": "MT5 99% Quality",
+        "sharpe": "1.81 / 3.44",
+        "max_dd_pct": "6.47% / 4.43%",
+        "pf": "1.68 / 2.39",
+        "oos_2026_pct": "4Y Verified (2023-2026)",
+        "rules": "4H BB(20,2)+RSI(10) 30/70+1D HTF BB+Mausam+Spike Gate (>2.5 ATR pause) | SL: 2.5x ATR50 | TP1: 2.1R | TP2: 3R",
+    },
 ]
 
 
@@ -312,5 +328,58 @@ def detect_quant_strategies(
                 instrument=instrument, tag="ZENDOG_V3_1D", direction="LONG", bar_ts=int(ts1d[idx1d]),
                 entry=c_d, sl=c_d * 0.975, tp1=c_d * 1.052, tp2=c_d * 1.075, strength=3, disp_ratio=1.8,
             ))
+
+    # 5. Both BTCUSD & PAXGUSDT: WAVERIDER_4H (4H Continuation + 1D HTF BB + RSI(10) + Spike Gate + Mausam)
+    if (
+        "WAVERIDER_4H" in allow
+        and df4 is not None and len(df4) >= 60
+        and df1d is not None and len(df1d) >= 22
+    ):
+        idx = len(df4) - 2
+        hi = df4["high"].to_numpy(dtype=float)
+        lo = df4["low"].to_numpy(dtype=float)
+        cl = df4["close"].to_numpy(dtype=float)
+        ts = df4["time"].to_numpy(dtype=int)
+        atr50 = _atr(hi, lo, cl, 50)
+        a50 = max(float(atr50[idx]), cl[idx] * 0.002)
+        rsi10 = _rsi(cl, 10)
+        mid4 = pd.Series(cl).rolling(20).mean().bfill().to_numpy()
+        std4 = pd.Series(cl).rolling(20).std().bfill().to_numpy()
+        up4 = mid4 + 2.0 * std4
+        lo4 = mid4 - 2.0 * std4
+
+        idx1d = len(df1d) - 2
+        cl1d = df1d["close"].to_numpy(dtype=float)
+        mid1d = pd.Series(cl1d).rolling(20).mean().bfill().to_numpy()
+        std1d = pd.Series(cl1d).rolling(20).std().bfill().to_numpy()
+        htf_up = float(mid1d[idx1d] + 2.0 * std1d[idx1d])
+        htf_lo = float(mid1d[idx1d] - 2.0 * std1d[idx1d])
+
+        c_now = float(cl[idx])
+        t_now = int(ts[idx])
+        # News/Spike gate: pause 2 bars if any recent bar had > 2.5x ATR50 range
+        spike_hit = any((hi[k] - lo[k]) > 2.5 * max(float(atr50[k]), cl[k] * 0.002) for k in range(max(0, idx - 2), idx + 1))
+        candle_ok = (hi[idx] - lo[idx]) >= 0.8 * a50
+
+        if not spike_hit and candle_ok:
+            over_hi = c_now > up4[idx] and rsi10[idx] > 70.0 and c_now > htf_up
+            prev_hi = cl[idx - 1] > up4[idx - 1] and rsi10[idx - 1] > 70.0
+            over_lo = c_now < lo4[idx] and rsi10[idx] < 30.0 and c_now < htf_lo
+            prev_lo = cl[idx - 1] < lo4[idx - 1] and rsi10[idx - 1] < 30.0
+
+            if over_hi and not prev_hi and (regime in (None, "UPTREND")):
+                sl_d = 2.5 * a50
+                setups.append(_make_setup(
+                    instrument=instrument, tag="WAVERIDER_4H", direction="LONG", bar_ts=t_now,
+                    entry=c_now, sl=c_now - sl_d, tp1=c_now + 2.1 * sl_d, tp2=c_now + 3.0 * sl_d,
+                    strength=3, disp_ratio=2.0,
+                ))
+            elif over_lo and not prev_lo and (regime in (None, "DOWNTREND")):
+                sl_d = 2.5 * a50
+                setups.append(_make_setup(
+                    instrument=instrument, tag="WAVERIDER_4H", direction="SHORT", bar_ts=t_now,
+                    entry=c_now, sl=c_now + sl_d, tp1=c_now - 2.1 * sl_d, tp2=c_now - 3.0 * sl_d,
+                    strength=3, disp_ratio=2.0,
+                ))
 
     return setups

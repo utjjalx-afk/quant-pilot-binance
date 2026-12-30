@@ -70,7 +70,7 @@ def detect_regime(df4: pd.DataFrame | None) -> dict:
 
 
 REGIME_STRATEGY_MAP: dict[str, set[str]] = {
-    "UPTREND": {"MACD_RELOADED_4H", "TRIPLE_CCI_MFI_4H", "ZENDOG_V3_1D"},
-    "DOWNTREND": {"RBD_SND_4H", "MACD_RELOADED_4H"},
+    "UPTREND": {"MACD_RELOADED_4H", "TRIPLE_CCI_MFI_4H", "ZENDOG_V3_1D", "WAVERIDER_4H"},
+    "DOWNTREND": {"RBD_SND_4H", "MACD_RELOADED_4H", "WAVERIDER_4H"},
     "SIDEWAYS": {"BB_ENHANCED_4H", "RBD_SND_4H"},
 }

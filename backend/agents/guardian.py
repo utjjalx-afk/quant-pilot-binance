@@ -52,6 +52,7 @@ class GuardianAgent(Agent):
             signal_id=setup.signal_id, level_key=f"{ctx.instrument}:{setup.level.name}", candle_hour_utc=hour,
             analyst_bias=decision.bias, spec=spec, tick_value=ctx.tick_value, tick_size=ctx.tick_size,
             now=svc.clock(),
+            open_positions=svc.paper.open_positions() if svc.state.execution != "mt5" else None,
         )
         ctx.checks = [c.__dict__ for c in checks]
         exp_ok, _, _, exp_detail = check_expectancy(svc.db, ctx.instrument, setup.direction)

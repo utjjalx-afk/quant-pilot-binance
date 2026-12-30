@@ -9,7 +9,10 @@ const SAFE_RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: numb
   { k: "risk_per_trade_pct", label: "Risk per trade %", tip: "Share of equity risked per trade (0.1% - 2.0%) when Fixed Lot = 0.", step: 0.1 },
   { k: "max_risk_per_trade_pct", label: "Max risk per trade %", tip: "Hard ceiling per trade (max 2.0%).", step: 0.1 },
   { k: "daily_drawdown_kill_pct", label: "Daily drawdown kill %", tip: "Stops new trades if today's drawdown hits this %.", step: 0.5 },
-  { k: "max_open_trades", label: "Max open trades", tip: "Maximum simultaneous paper positions.", step: 1 },
+  { k: "max_open_trades", label: "Max open trades (Total)", tip: "Maximum simultaneous paper positions across all symbols.", step: 1 },
+  { k: "max_open_btc", label: "Max open BTC", tip: "Maximum simultaneous open positions on BTCUSD.", step: 1 },
+  { k: "max_open_xau", label: "Max open PAXG (XAU)", tip: "Maximum simultaneous open positions on PAXG / XAUUSD.", step: 1 },
+  { k: "max_open_per_strategy", label: "Max open per strategy", tip: "Maximum simultaneous open positions per strategy on a symbol.", step: 1 },
   { k: "min_confidence", label: "Minimum confidence (1-10)", tip: "Minimum Analyst confidence required (QuantDesk = 8-9).", step: 1 },
   { k: "cooldown_minutes", label: "Cooldown (minutes)", tip: "Wait time before re-entering the same strategy signal.", step: 5 },
 ];

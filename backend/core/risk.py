@@ -22,6 +22,9 @@ class RiskRules:
     fixed_lot_size: float = 0.0  # 0 = Auto Risk% sizing; >0 = Manual Lot Size
     daily_drawdown_kill_pct: float = 4.0
     max_open_trades: int = 2
+    max_open_btc: int = 2
+    max_open_xau: int = 2
+    max_open_per_strategy: int = 1
     min_rr: float = 2.0
     min_confidence: int = 7
     spread_limit_xau_points: float = 35.0
@@ -49,6 +52,9 @@ class RiskRules:
             errs.append("Daily drawdown kill must be between 1% and 10%.")
         if not 1 <= int(merged["max_open_trades"]) <= 10:
             errs.append("Max open trades must be between 1 and 10.")
+        for key, label in (("max_open_btc", "Max open BTC"), ("max_open_xau", "Max open PAXG"), ("max_open_per_strategy", "Max open per strategy")):
+            if not 1 <= int(merged.get(key, 1)) <= 10:
+                errs.append(f"{label} must be between 1 and 10.")
         if float(merged["min_rr"]) < 1.0:
             errs.append("Minimum RR cannot be below 1:1.")
         if not 1 <= int(merged["min_confidence"]) <= 10:
@@ -150,6 +156,7 @@ def evaluate(
     tick_value: Optional[float] = None,
     tick_size: Optional[float] = None,
     now: Optional[float] = None,
+    open_positions: Optional[list] = None,
 ) -> tuple[list[Check], float, float]:
     """Run every AEGIS check. Returns (checks, volume, risk_amount). Approved iff all checks pass."""
     now = now or time.time()
@@ -170,6 +177,18 @@ def evaluate(
     checks.append(Check("Daily drawdown", dd < rules.daily_drawdown_kill_pct, f"{dd:.2f}% today (kill at {rules.daily_drawdown_kill_pct}%)"))
 
     checks.append(Check("Max open trades", open_trades < rules.max_open_trades, f"{open_trades} open (max {rules.max_open_trades})"))
+
+    if open_positions is not None:
+        sym_open = sum(1 for p in open_positions if getattr(p, "instrument", None) == instrument)
+        sym_cap = rules.max_open_btc if instrument == "BTCUSD" else rules.max_open_xau
+        checks.append(Check(f"Max open ({instrument})", sym_open < sym_cap, f"{sym_open} open on {instrument} (max {sym_cap})"))
+
+        strat_name = level_key.split(":", 1)[1] if ":" in level_key else level_key
+        strat_open = sum(
+            1 for p in open_positions
+            if getattr(p, "instrument", None) == instrument and f"-{strat_name}-" in str(getattr(p, "signal_id", ""))
+        )
+        checks.append(Check("Max per strategy", strat_open < rules.max_open_per_strategy, f"{strat_open} open for {strat_name} (max {rules.max_open_per_strategy})"))
 
     risk = abs(entry - stop)
     rr = abs(tp1 - entry) / risk if risk > 0 else 0.0

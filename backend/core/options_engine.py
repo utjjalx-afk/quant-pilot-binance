@@ -517,9 +517,9 @@ class OptionsEngine:
                     self._save_journal(j, bid)
 
                 regime_now = str((sig.get("regime") or {}).get("regime") or "")
-                regime_flip = (
-                    (strat == "3_Bear_Call_Downtrend_Pro" and regime_now == "UPTREND")
-                    or (strat == "4_Put_Spread_Uptrend_Pro" and regime_now == "DOWNTREND")
+                regime_flip = bool(regime_now) and (
+                    (strat == "3_Bear_Call_Downtrend_Pro" and regime_now != "DOWNTREND")
+                    or (strat == "4_Put_Spread_Uptrend_Pro" and regime_now != "UPTREND")
                 )
 
                 reason = None

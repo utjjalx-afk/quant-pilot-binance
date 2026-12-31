@@ -348,9 +348,8 @@ class Orchestrator:
                 closed_new.append(inst)
                 self._handle_paper_events(inst, svc.paper.on_candle(inst, closed_bar))
             else:
-                # Update live unrealized PnL against forming Binance candle
-                for pos in svc.paper.open_positions(inst):
-                    pos.unrealized_pnl = round(svc.paper._pnl(pos, live_bar["close"], pos.volume), 2)
+                # Evaluate live SL / BE / Profit-Lock / TP1 / TP2 in real time on forming Binance candle
+                self._handle_paper_events(inst, svc.paper.on_candle(inst, live_bar))
         self._reset_day()
         if live_candles:
             svc.paper.equity_curve.append({"time": int(time.time()), "equity": svc.equity()})

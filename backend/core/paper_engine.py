@@ -85,7 +85,9 @@ class PaperEngine:
             favorable = hi if long_ else lo
             # conservative: stop is assumed hit before targets inside the same candle
             if (long_ and adverse <= pos.stop_loss) or (not long_ and adverse >= pos.stop_loss):
-                reason = "Break-even stop" if pos.breakeven and abs(pos.stop_loss - pos.entry_price) < 1e-9 else ("Trailing stop" if pos.tp1_hit else "Stop loss")
+                at_be = abs(pos.stop_loss - pos.entry_price) < 1e-9
+                in_profit_lock = pos.breakeven and not pos.tp1_hit and ((long_ and pos.stop_loss > pos.entry_price) or (not long_ and pos.stop_loss < pos.entry_price))
+                reason = "Break-even stop" if (pos.breakeven and at_be) else ("Profit lock stop" if in_profit_lock else ("Trailing stop" if pos.tp1_hit else "Stop loss"))
                 self._close(pos, pos.stop_loss, reason, ts)
                 events.append({"type": "sl" if reason == "Stop loss" else "stop", "position": pos.model_dump(), "reason": reason})
                 continue
@@ -94,6 +96,15 @@ class PaperEngine:
                 pos.stop_loss = pos.entry_price
                 pos.breakeven = True
                 events.append({"type": "be", "position": pos.model_dump()})
+            if r > 0 and not pos.tp1_hit:
+                gain_r = (close - pos.entry_price) / r if long_ else (pos.entry_price - close) / r
+                lock_r = 0.85 if gain_r >= 1.60 else (0.45 if gain_r >= 1.15 else 0.0)
+                if lock_r > 0:
+                    lock_px = round(pos.entry_price + (lock_r * r if long_ else -lock_r * r), spec.digits)
+                    if (long_ and lock_px > pos.stop_loss) or (not long_ and lock_px < pos.stop_loss):
+                        pos.stop_loss = lock_px
+                        pos.breakeven = True
+                        events.append({"type": "be", "position": pos.model_dump()})
             if not pos.tp1_hit and reached(pos.take_profit_1):
                 half = normalize_volume(pos.volume / 2, spec.volume_min, spec.volume_step, pos.volume)
                 pos.tp1_hit = True
@@ -114,7 +125,11 @@ class PaperEngine:
                 events.append({"type": "tp2", "position": pos.model_dump()})
                 continue
             pos.unrealized_pnl = round(self._pnl(pos, close, pos.volume), 2)
-        self.equity_curve.append({"time": int(ts), "equity": self.equity()})
+        pt = {"time": int(ts), "equity": self.equity()}
+        if self.equity_curve and self.equity_curve[-1]["time"] == pt["time"]:
+            self.equity_curve[-1] = pt
+        else:
+            self.equity_curve.append(pt)
         if len(self.equity_curve) > 3000:
             self.equity_curve = self.equity_curve[-2500:]
         return events

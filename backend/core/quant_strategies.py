@@ -272,14 +272,16 @@ def detect_quant_strategies(
             if all(rc[i - k] and gc[i - length - k] for k in range(length)) and cl[i] < op[i - 2 * length + 1] and cl[i - length] > cl[i - 2 * length + 1]:
                 up_lvl = hi[i - length + 1]
         if "RBD_SND_4H" in allow and np.isfinite(up_lvl) and cl[idx] > up_lvl and cl[idx - 1] <= up_lvl:
+            sl_d = 1.5 * a
             setups.append(_make_setup(
                 instrument=instrument, tag="RBD_SND_4H", direction="LONG", bar_ts=t_now,
-                entry=c_now, sl=c_now - a, tp1=c_now + 2.1 * a, tp2=c_now + 3.0 * a, strength=3, disp_ratio=1.8,
+                entry=c_now, sl=c_now - sl_d, tp1=c_now + 2.1 * sl_d, tp2=c_now + 3.0 * sl_d, strength=3, disp_ratio=1.8,
             ))
         elif "RBD_SND_4H" in allow and np.isfinite(dn_lvl) and cl[idx] < dn_lvl and cl[idx - 1] >= dn_lvl:
+            sl_d = 1.5 * a
             setups.append(_make_setup(
                 instrument=instrument, tag="RBD_SND_4H", direction="SHORT", bar_ts=t_now,
-                entry=c_now, sl=c_now + a, tp1=c_now - 2.1 * a, tp2=c_now - 3.0 * a, strength=3, disp_ratio=1.8,
+                entry=c_now, sl=c_now + sl_d, tp1=c_now - 2.1 * sl_d, tp2=c_now - 3.0 * sl_d, strength=3, disp_ratio=1.8,
             ))
 
         # 3. XAUUSD (PAXGUSDT Gold) Specialist: Triple_CCI_MFI_4H

@@ -11,6 +11,7 @@ const NAV_TABS: { id: ViewId; label: string }[] = [
   { id: "signals", label: "Signals" },
   { id: "backtest", label: "Backtest" },
   { id: "journal", label: "Journal" },
+  { id: "history", label: "History" },
   { id: "settings", label: "Settings" },
 ];
 

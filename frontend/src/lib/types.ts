@@ -1,7 +1,7 @@
 export type AgentName = "Scout" | "Cartographer" | "Hunter" | "Analyst" | "Guardian" | "Executioner" | "Chronicler";
 export type AgentStatus = "ok" | "skip" | "veto" | "error";
 export type Instrument = "XAUUSD" | "BTCUSD";
-export type ViewId = "strategies" | "engine" | "options" | "chart" | "signals" | "backtest" | "journal" | "settings";
+export type ViewId = "strategies" | "engine" | "options" | "chart" | "signals" | "backtest" | "journal" | "history" | "settings";
 
 export interface AgentResult {
   agent: AgentName;

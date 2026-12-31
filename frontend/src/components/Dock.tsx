@@ -9,6 +9,7 @@ export const DOCK_ITEMS: { id: ViewId; label: string; icon: string }[] = [
   { id: "signals", label: "Signals", icon: "⚡" },
   { id: "backtest", label: "Backtest", icon: "🧪" },
   { id: "journal", label: "Journal", icon: "📓" },
+  { id: "history", label: "History", icon: "📜" },
   { id: "settings", label: "Settings", icon: "⚙" },
 ];
 
@@ -18,7 +19,7 @@ export function Dock() {
   const setView = useStore((s) => s.setView);
   return (
     <div className="pointer-events-none fixed inset-x-2 bottom-8 z-50 flex justify-center" data-tour="dock">
-      <nav className="pointer-events-auto grid w-full max-w-md grid-cols-8 gap-1 rounded-2xl border border-white/10 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md">
+      <nav className="pointer-events-auto grid w-full max-w-md grid-cols-9 gap-1 rounded-2xl border border-white/10 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md">
         {DOCK_ITEMS.map((it) => {
           const active = view === it.id;
           return (

@@ -18,6 +18,7 @@ const ChartView = lazy(() => import("./views/ChartView").then((m) => ({ default:
 const SignalsView = lazy(() => import("./views/SignalsView").then((m) => ({ default: m.SignalsView })));
 const BacktestView = lazy(() => import("./views/BacktestView").then((m) => ({ default: m.BacktestView })));
 const JournalView = lazy(() => import("./views/JournalView").then((m) => ({ default: m.JournalView })));
+const HistoryView = lazy(() => import("./views/HistoryView").then((m) => ({ default: m.HistoryView })));
 const SettingsView = lazy(() => import("./views/SettingsView").then((m) => ({ default: m.SettingsView })));
 
 function Banner() {
@@ -42,6 +43,7 @@ function View({ id }: { id: ViewId }) {
     case "signals": return <SignalsView />;
     case "backtest": return <BacktestView />;
     case "journal": return <JournalView />;
+    case "history": return <HistoryView />;
     case "settings": return <SettingsView />;
   }
 }
